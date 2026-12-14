@@ -1,0 +1,55 @@
+# ==========================================
+# Secrets & Environment Configuration
+# ==========================================
+.env
+.env.*
+!.env.example
+private/smtp_private.php
+private/db_private.php
+
+# ==========================================
+# Runtime Logs & Error Files
+# ==========================================
+*.log
+error_log
+php_error.log
+private/mail_errors.txt
+
+# ==========================================
+# User Uploads & Runtime / Temp Data
+# ==========================================
+private/resumes/*
+!private/resumes/.gitkeep
+assets/image
+uploads/
+storage/
+cache/
+tmp/
+.tmp/
+
+# ==========================================
+# Dependencies & Build Artifacts
+# ==========================================
+vendor/
+node_modules/
+composer.phar
+
+# ==========================================
+# OS & IDE / Editor Files
+# ==========================================
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ==========================================
+# Optional: Large Unreferenced Docs / Snapshots
+# (Uncomment if you decide not to track these)
+# ==========================================
+WeNext-Course-Guide.pdf
+WeNext-Website-Handbook.pdf
+FILE_TREE.txt
