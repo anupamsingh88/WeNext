@@ -1,0 +1,135 @@
+/* ===== Prussian Blue (#032A42) · Columbia Blue (#D1E2F3) · Beige (#F0F0DC) · Wheat (#F0D8B6) · Lion (#B3926F) ===== */
+@font-face {
+    font-family: "Poppins";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("../fonts/poppins/Poppins-Regular.woff2") format("woff2");
+}
+@font-face {
+    font-family: "Poppins";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url("../fonts/poppins/Poppins-SemiBold.woff2") format("woff2");
+}
+@font-face {
+    font-family: "Poppins";
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url("../fonts/poppins/Poppins-Bold.woff2") format("woff2");
+}
+@font-face {
+    font-family: "Poppins";
+    font-style: normal;
+    font-weight: 800;
+    font-display: swap;
+    src: url("../fonts/poppins/Poppins-ExtraBold.woff2") format("woff2");
+}
+
+:root {
+    /* 60% Calm Daylight Surfaces — Beige & Soft Wheat */
+    --beige: #F0F0DC;
+    --wheat: #F0D8B6;
+    --columbia: #D1E2F3;
+    --cream-base: var(--beige);
+    --cream-soft: var(--wheat);
+    --gold: var(--wheat);
+    --cream-mist: var(--columbia);
+    --peach-base: var(--beige);
+    --peach-soft: var(--wheat);
+    --peach-mist: var(--columbia);
+    --sky-base: var(--beige);
+    --sky-soft: var(--wheat);
+    --sky-mist: var(--columbia);
+    --porcelain: var(--beige);
+    --porcelain-soft: var(--wheat);
+
+    /* 30% Prussian Blue Authority & Columbia Cool Highlights */
+    --prussian: #032A42;
+    --prussian-mid: #083B5B;
+    --prussian-dark: #021D2E;
+    --plum-deep: var(--prussian);
+    --plum-mid: var(--prussian-mid);
+    --plum-dark: var(--prussian-dark);
+    --teal: #3B6B8C;
+    --teal-soft: #E5EFF8;
+    --ocean-deep: var(--prussian);
+    --ocean-mid: var(--prussian-mid);
+    --ocean-bright: var(--teal);
+    --midnight: var(--prussian);
+    --midnight-mid: var(--prussian-mid);
+
+    /* 10% Lion Architectural Bronze Accent */
+    --lion: #B3926F;
+    --lion-hover: #967552;
+    --lion-text: #866542;
+    --coral: var(--lion);
+    --coral-hover: var(--lion-hover);
+    --berry: var(--prussian);
+    --coral-text: var(--lion-text);
+    --coral-soft: #F7ECDC;
+    --coral-soft-2: var(--wheat);
+
+    /* Supporting Neutrals & Semantic */
+    --sapphire: var(--lion);
+    --sapphire-hover: var(--lion-hover);
+    --sapphire-soft: var(--coral-soft);
+    --sapphire-soft-2: var(--wheat);
+    --emerald: #3B6B8C;
+    --emerald-soft: var(--columbia);
+
+    /* Semantic Surface & Ink Tokens */
+    --page-bg: var(--beige);
+    --bg: var(--beige);
+    --card-bg: #FAF9F2;
+    --card: #FAF9F2;
+    --off-white: var(--beige);
+    --pure-white: #FFFFFF;
+    --white: #FFFFFF;
+    --light: var(--beige);
+    --text-primary: var(--prussian);
+    --text: var(--prussian);
+    --ink: var(--prussian);
+    --text-secondary: #3E596B;
+    --muted: #3E596B;
+    --border-color: #DCD8C2;
+    --border: #DCD8C2;
+    --line: #DCD8C2;
+    --focus-ring: rgba(179, 146, 111, 0.36);
+
+    /* Theme Role Mappings (Shared Across Public & Admin Pages) */
+    --primary-blue: var(--teal);
+    --deep-blue: var(--prussian);
+    --light-blue: var(--columbia);
+    --primary-purple: var(--prussian-mid);
+    --light-purple: var(--wheat);
+    --primary-peach: var(--lion);
+    --light-peach: var(--coral-soft);
+
+    --forest: var(--prussian);
+    --forest-secondary: var(--prussian-mid);
+    --lime: var(--wheat);
+    --soft-green: var(--columbia);
+    --green: var(--teal);
+    --green-soft: var(--columbia);
+    --green-dark: var(--prussian);
+
+    --blue: var(--teal);
+    --blue-hover: var(--prussian-mid);
+    --blue-soft: var(--columbia);
+    --brown: var(--prussian);
+    --brown-hover: var(--prussian-mid);
+    --brown-soft: var(--wheat);
+
+    --navy: var(--prussian);
+    --navy2: var(--prussian-mid);
+    --navy-2: var(--prussian-mid);
+    --orange: var(--lion);
+    --orange-d: var(--lion-hover);
+    --orange-dark: var(--lion-hover);
+    --orange-soft: var(--coral-soft);
+    --peach: var(--coral-soft);
+    --peach2: var(--wheat);
+}

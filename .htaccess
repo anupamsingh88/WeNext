@@ -1,0 +1,31 @@
+Options -MultiViews
+RewriteEngine On
+
+# Keep redirects under the project when installed in a subfolder.
+RewriteCond %{REQUEST_URI}::$0 ^/((?:[^/]+/)*)(.*)::\2$ [NC]
+RewriteRule ^.*$ - [E=WENEXT_PREFIX:%1]
+
+# Redirect old bookmarks to the public URLs. A 308 also preserves form POSTs.
+RewriteRule ^(?:index\.php)?$ /%{ENV:WENEXT_PREFIX}home [R=308,L,NC]
+RewriteRule ^admin(?:/index\.php|/)?$ /%{ENV:WENEXT_PREFIX}admin/dashboard [R=308,L,NC]
+RewriteRule ^admin/login(?:\.php)?/?$ /%{ENV:WENEXT_PREFIX}login [R=308,L,NC]
+RewriteRule ^(course-details|enroll|thank-you)\.php$ /%{ENV:WENEXT_PREFIX}$1 [R=308,L]
+RewriteRule ^admin/Courses\.php$ /%{ENV:WENEXT_PREFIX}admin/courses [R=308,L,NC]
+RewriteRule ^admin/Enrollments\.php$ /%{ENV:WENEXT_PREFIX}admin/enrollments [R=308,L,NC]
+RewriteRule ^admin/Team\.php$ /%{ENV:WENEXT_PREFIX}admin/team [R=308,L,NC]
+RewriteRule ^admin/SiteContent\.php$ /%{ENV:WENEXT_PREFIX}admin/site-content [R=308,L,NC]
+RewriteRule ^admin/(download-resume|logout)\.php$ /%{ENV:WENEXT_PREFIX}admin/$1 [R=308,L]
+
+# Use a consistent base for relative links, assets and form actions.
+RewriteRule ^(home|login|course-details|enroll|thank-you|admin/(?:dashboard|courses|enrollments|team|site-content|download-resume|logout))/$ /%{ENV:WENEXT_PREFIX}$1 [R=308,L]
+
+# Serve the original PHP handlers internally. Query strings pass through.
+RewriteRule ^home$ index.php [END]
+RewriteRule ^login$ admin/login.php [END]
+RewriteRule ^(course-details|enroll|thank-you)$ $1.php [END]
+RewriteRule ^admin/dashboard$ admin/index.php [END]
+RewriteRule ^admin/courses$ admin/Courses.php [END]
+RewriteRule ^admin/enrollments$ admin/Enrollments.php [END]
+RewriteRule ^admin/team$ admin/Team.php [END]
+RewriteRule ^admin/site-content$ admin/SiteContent.php [END]
+RewriteRule ^admin/(download-resume|logout)$ admin/$1.php [END]
