@@ -1,0 +1,201 @@
+.dashboard {
+  background: #f3f6fa;
+  --panel-shadow: 0 4px 16px #082e5106;
+  --space: clamp(16px, 1.35vw, 24px);
+  --row: clamp(74px, 5vw, 94px);
+  --head: clamp(76px, 5vw, 92px);
+  --columns: 40px;
+}
+.dashboard .adm-main {
+  padding: clamp(20px, 1.8vw, 36px) clamp(22px, 2.2vw, 48px) 28px;
+}
+.dashboard .adm-container { max-width: 1640px; gap: var(--space); }
+.dashboard .adm-main svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: clamp(194px, 15.4cqw, 256px);
+  border-radius: 22px;
+  padding: 28px 3%;
+  color: #fff;
+  background: #062c48 url("campus.svg") right bottom / auto 100% no-repeat;
+}
+.welcome time, .welcome-actions, .overview .panel-head a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.welcome time { color: #d2e7f7; font-size: 14px; font-weight: 600; }
+.welcome h1 {
+  max-width: 52%;
+  color: inherit;
+  font-size: clamp(30px, 2.6cqw, 44px);
+  line-height: 1.2;
+  letter-spacing: -.04em;
+  margin: 10px 0 26px;
+}
+.welcome-actions { flex-wrap: wrap; gap: 12px; }
+.welcome .btn { min-height: 44px; border-color: transparent; }
+.welcome .btn + .btn { color: #fff; border-color: #ffffff75; background: #ffffff0d; }
+.welcome .btn + .btn:hover { background: #ffffff24; }
+.welcome .btn:focus-visible { outline-color: #ffe19b; }
+
+.dashboard-stats, .dashboard-grid {
+  display: grid;
+  gap: var(--space);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.metric, .course-link, .shortcuts a {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 1.1cqw, 18px);
+}
+.metric {
+  position: relative;
+  padding: 20px clamp(16px, 1.65cqw, 28px);
+  min-height: clamp(108px, 8.6cqw, 142px);
+  transition: box-shadow .2s, border-color .2s, transform .2s;
+}
+.dash-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: clamp(46px, 3.9cqw, 64px);
+  aspect-ratio: 1;
+  border-radius: 28%;
+}
+.dashboard .dash-icon svg { width: 52%; height: 52%; }
+.icon-bookings, .icon-team { background: #dcf6ee; color: #0b8066; }
+.icon-enquiries, .icon-add { background: #e4efff; color: #2767d4; }
+.icon-courses, .icon-website { background: #efeaff; color: #7150cc; }
+.icon-featured, .icon-notify { background: #fff1d9; color: #b76a09; }
+.metric-text { display: grid; gap: 5px; color: var(--muted); font-size: clamp(14px, 1cqw, 16px); font-weight: 600; }
+.metric-text strong { font-size: clamp(30px, 2.35cqw, 40px); line-height: 1.15; letter-spacing: -.04em; color: var(--prussian); }
+.metric > svg { position: absolute; right: 5%; top: 16%; color: #8197a9; }
+
+.dashboard-grid { grid-template-columns: 1.72fr 1fr; align-items: start; }
+.dashboard .panel-head { min-height: var(--head); padding-block: 12px; }
+.dashboard .panel-head h2 { font-size: clamp(18px, 1.3cqw, 22px); letter-spacing: -.025em; }
+.overview .panel-head a, .overview-message a { color: #1c5eb5; font-weight: 700; font-size: 14px; }
+.overview-message { margin: var(--gutter); color: var(--muted); }
+.overview table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.overview th, .overview td { padding: 0; text-align: center; }
+.overview thead {
+  height: var(--columns);
+  color: var(--muted);
+  background: #f6f9fc;
+  font-size: 13px;
+}
+.overview thead th { font-size: inherit; background: transparent; border: 0; }
+.overview thead th:not(:first-child) { width: 16%; }
+.overview tbody th { color: inherit; background: transparent; border: 0; }
+.overview tbody tr:hover { background: #f8fafc; }
+.overview th:first-child { padding-left: var(--gutter); text-align: left; }
+.overview tr > :last-child { padding-right: var(--gutter); }
+.overview tbody tr { height: var(--row); border-top: 1px solid var(--line); }
+.course-link, .shortcuts a { font-weight: 700; font-size: clamp(14px, 1.02cqw, 17px); line-height: 1.4; }
+.course-link { padding: 10px 0; }
+.course-link img {
+  width: clamp(65px, 5.4cqw, 90px);
+  height: auto;
+  aspect-ratio: 1.55;
+  object-fit: cover;
+  border-radius: 9px;
+}
+.dashboard-grid small { display: block; margin-top: 4px; color: var(--muted); font-size: .86em; font-weight: 500; }
+.overview td a {
+  display: inline-grid;
+  place-items: center;
+  padding-inline: 5px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 10px;
+  font-weight: 700;
+}
+.shortcuts a {
+  padding: 12px var(--gutter);
+  min-height: calc(var(--row) + var(--columns) / 4);
+  transition: background .18s;
+}
+.shortcuts a + a { border-top: 1px solid var(--line); }
+.shortcuts .dash-icon { width: clamp(40px, 3.2cqw, 52px); }
+.shortcuts a > svg { margin-left: auto; color: #7590a3; transition: transform .18s; }
+.dashboard .shortcuts a:focus-visible { outline-offset: -4px; }
+.overview a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.overview td a:hover, .shortcuts a:hover { background: #f1f7ff; color: #1a569f; }
+@media (hover: hover) {
+  .metric:hover { transform: translateY(-3px); border-color: #bfd2e4; box-shadow: 0 9px 24px #082e5110; }
+  .metric:hover > svg { color: #2162bd; }
+  .shortcuts a:hover > svg { transform: translateX(3px); }
+}
+
+@container workspace (max-width: 1200px) {
+  .metric > svg { display: none; }
+  .metric-text { font-size: 13px; }
+  .dashboard-grid { --gutter: 18px; grid-template-columns: 1.6fr 1fr; }
+}
+@container workspace (max-width: 1000px) {
+  .dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metric { min-height: 94px; padding-block: 14px; }
+  .dashboard-grid { grid-template-columns: 1fr; }
+  .welcome h1 { max-width: 65%; }
+  .welcome {
+    background-size: 100% 19.6cqw, 70% auto;
+    background-image: linear-gradient(#062c48, transparent 34%), url("campus.svg");
+  }
+}
+@media (min-width: 1100px) and (max-height: 800px) {
+  .dashboard { --row: 70px; --head: 70px; --space: 16px; }
+  .dashboard .adm-main { padding-block: 18px; }
+  .welcome { min-height: 178px; padding-block: 18px; }
+  .metric { min-height: 98px; padding-block: 14px; }
+  .course-link img { width: 68px; }
+}
+@media (max-width: 700px) {
+  .dashboard .adm-main { padding: 14px 14px 34px; }
+  .dashboard { --space: 12px; --gutter: 16px; }
+}
+@container workspace (max-width: 650px) {
+  .welcome {
+    padding: 21px 18px 35cqw;
+    background-size: 100% 34.72cqw, 124% auto;
+    background-image: linear-gradient(#062c48, transparent 36%), url("campus.svg");
+    border-radius: 17px;
+  }
+  .welcome h1 { max-width: 100%; margin: 9px 0 17px; font-size: clamp(22px, 6.7cqw, 29px); }
+  .welcome time { font-size: 12px; }
+  .welcome-actions { gap: 8px; }
+  .welcome .btn { font-size: 13px; padding: 8px 12px; }
+  .dashboard .welcome .btn svg, .course-link img { display: none; }
+  .metric { align-items: flex-start; padding: 14px; gap: 8px; flex-direction: column; }
+  .metric .dash-icon { width: 34px; }
+  .metric > svg { display: block; top: 12px; right: 12px; }
+  .metric-text { font-size: clamp(12px, 3.4cqw, 14px); display: flex; flex-direction: column-reverse; gap: 3px; }
+  .metric-text strong { font-size: 26px; }
+  .dashboard-grid { --gutter: 14px; --row: 70px; --head: 65px; }
+  .dashboard .panel-head { gap: 6px; }
+  .dashboard .panel-head h2 { font-size: 16px; }
+  .overview .panel-head a { font-size: 12px; gap: 3px; }
+  .overview thead { font-size: 11px; }
+  .overview thead th:not(:first-child) { width: 23%; }
+  .overview tr > :last-child { padding-right: 6px; }
+  .course-link { font-size: 13px; padding-right: 4px; }
+  .shortcuts a { gap: 10px; }
+}
+@container workspace (max-width: 335px) {
+  .welcome .btn { padding: 8px; font-size: 12px; }
+  .metric { padding: 12px 9px; }
+  .dashboard .overview .panel-head svg { display: none; }
+}

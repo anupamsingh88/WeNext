@@ -1,7 +1,8 @@
 /* ===== WeNext Interactive Frontend Engine (Lenis + GSAP + Canvas + Simulator) ===== */
 (function () {
   document.documentElement.classList.add("js");
-  var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+  var reduce = motionPreference.matches;
   var hasGsap = typeof window.gsap !== "undefined" && typeof window.ScrollTrigger !== "undefined";
   var hasLenis = typeof window.Lenis !== "undefined";
 
@@ -9,17 +10,30 @@
     document.documentElement.classList.add("no-gsap");
   }
 
+  // Touch browsers can defer :active until the tap is already over.
+  document.querySelectorAll(".btn").forEach(function (button) {
+    button.addEventListener("pointerdown", function (event) {
+      if (event.pointerType !== "touch" || !event.isPrimary || button.disabled ||
+          motionPreference.matches || !button.animate) return;
+      button.animate([
+        { transform: "scale(1)" },
+        { transform: "scale(.965)", offset: .32 },
+        { transform: "scale(1)" }
+      ], { duration: 260, easing: "ease-out" });
+    }, { passive: true });
+  });
+
   var nav = document.getElementById("nav"),
     btn = document.getElementById("menuButton");
 
   var homeMasthead = document.getElementById("homeMasthead");
 
+  var lastNavH = null;
   function syncNavH() {
     if (!nav || nav.classList.contains("open")) return;
-    /*
-    document.documentElement.style.setProperty("--nav-h", nav.offsetHeight + 24 + "px");
-    */
     var headerHeight = homeMasthead ? homeMasthead.offsetHeight : nav.offsetHeight + 24;
+    if (headerHeight === lastNavH) return;
+    lastNavH = headerHeight;
     document.documentElement.style.setProperty("--nav-h", headerHeight + "px");
   }
 
@@ -37,14 +51,46 @@
     });
   }
 
+  /* ----- Nav Dropdowns (About + Portals) ----- */
+  var navDropdowns = Array.prototype.slice.call(document.querySelectorAll("[data-nav-dd]"));
+  function closeAllDropdowns(except) {
+    navDropdowns.forEach(function (dd) {
+      if (dd === except) return;
+      dd.classList.remove("is-open");
+      var trig = dd.querySelector(".nav-dd-trigger");
+      if (trig) trig.setAttribute("aria-expanded", "false");
+    });
+  }
+  navDropdowns.forEach(function (dd) {
+    var trig = dd.querySelector(".nav-dd-trigger");
+    if (!trig) return;
+    trig.addEventListener("click", function (e) {
+      var isButton = trig.tagName === "BUTTON";
+      var isMobileNav = window.innerWidth <= 960;
+      if (isButton || isMobileNav) {
+        e.preventDefault();
+        e.stopPropagation();
+        var willOpen = !dd.classList.contains("is-open");
+        closeAllDropdowns(dd);
+        dd.classList.toggle("is-open", willOpen);
+        trig.setAttribute("aria-expanded", String(willOpen));
+      } else {
+        closeAllDropdowns();
+      }
+    });
+  });
+
   document.querySelectorAll("#navRight a").forEach(function (a) {
     a.addEventListener("click", function () {
+      if (a.classList.contains("nav-dd-trigger") && window.innerWidth <= 960) return;
+      closeAllDropdowns();
       setOpen(false);
     });
   });
 
   window.addEventListener("resize", function () {
     if (window.innerWidth > 960) setOpen(false);
+    closeAllDropdowns();
     syncNavH();
   });
   if (homeMasthead) {
@@ -52,12 +98,18 @@
       new ResizeObserver(syncNavH).observe(homeMasthead);
     }
     document.addEventListener("keydown", function (event) {
-      if (event.key === "Escape" && nav.classList.contains("open")) {
-        setOpen(false);
-        btn.focus();
+      if (event.key === "Escape") {
+        closeAllDropdowns();
+        if (nav.classList.contains("open")) {
+          setOpen(false);
+          btn.focus();
+        }
       }
     });
     document.addEventListener("click", function (event) {
+      if (!event.target.closest("[data-nav-dd]")) {
+        closeAllDropdowns();
+      }
       if (nav.classList.contains("open") && !nav.contains(event.target)) setOpen(false);
     });
   }
@@ -69,10 +121,10 @@
   var lenis = null;
   if (hasLenis && !reduce) {
     lenis = new window.Lenis({
-      lerp: 0.14,
+      lerp: 0.22,
       smoothWheel: true,
-      wheelMultiplier: 1.0,
-      touchMultiplier: 1.3
+      wheelMultiplier: 1.05,
+      touchMultiplier: 1.25
     });
 
     if (hasGsap) {
@@ -496,6 +548,7 @@
   var pipeCard = document.getElementById("aboutPipeCard");
   var pipeBtns = Array.prototype.slice.call(document.querySelectorAll(".pipe-pill"));
   var pipeOutput = document.getElementById("pipeOutput");
+  var pipeArt = pipeCard && pipeCard.querySelector(".pipe-art");
   var pipeProgress = document.getElementById("pipeProgress");
   var pipeDeliverable = document.getElementById("pipeDeliverable");
 
@@ -508,6 +561,7 @@
       var activeBtn = pipeBtns[index];
       if (!activeBtn) return;
       pipeBtns.forEach(function (x, i) { x.classList.toggle("is-active", i === index); });
+      if (pipeArt) pipeArt.dataset.stage = activeBtn.dataset.pipeIdx;
       if (pipeOutput) pipeOutput.textContent = activeBtn.getAttribute("data-pipe") || "";
       if (pipeDeliverable) pipeDeliverable.textContent = activeBtn.getAttribute("data-deliverable") || "";
       if (pipeProgress) pipeProgress.style.width = (((index + 1) / pipeBtns.length) * 100).toFixed(1) + "%";
@@ -526,9 +580,9 @@
 
     if (!reduce) {
       setInterval(function () {
-        if (pipePaused || document.hidden) return;
+        if (pipePaused || document.hidden || motionPreference.matches || (pipeCard && pipeCard.matches(":focus-within"))) return;
         selectPipe((pipeIdx + 1) % pipeBtns.length);
-      }, 3200);
+      }, 4500);
     }
   }
 
@@ -1139,7 +1193,124 @@
     f.addEventListener("change", updateFormProgress);
     updateFormProgress();
 
+    var isSubmittingEnroll = false;
+    var lockSeatBtn = document.getElementById("lockSeatBtn");
+
+    var enquireBtn = document.getElementById("enquireSubmitBtn") || f.querySelector("button[type=submit]");
+    var enquireLabel = enquireBtn && enquireBtn.querySelector(".btn-label");
+    var idleEnquiryText = enquireLabel && enquireLabel.textContent;
+
+    function setEnrollButtonsBusy(busy, activeMode) {
+      if (enquireBtn) {
+        enquireBtn.disabled = busy;
+        var sending = busy && activeMode === "enquire";
+        if (sending) enquireBtn.setAttribute("aria-busy", "true");
+        else enquireBtn.removeAttribute("aria-busy");
+        if (enquireLabel) enquireLabel.textContent = sending ? "Sending enquiry…" : idleEnquiryText;
+      }
+      if (lockSeatBtn) {
+        lockSeatBtn.disabled = busy;
+        if (busy) lockSeatBtn.setAttribute("aria-busy", "true");
+        else lockSeatBtn.removeAttribute("aria-busy");
+        var payLabel = lockSeatBtn.querySelector(".btn-label");
+        var amt = lockSeatBtn.getAttribute("data-seat-amount") || "500";
+        if (payLabel) payLabel.textContent = (busy && activeMode === "pay") ? "Preparing PayU\u2026" : ("Lock My Seat \u00b7 \u20b9" + amt);
+      }
+    }
+
+    function submitPayUCheckout(checkout) {
+      var form = document.createElement("form");
+      form.method = "POST";
+      form.action = checkout.action;
+      form.style.display = "none";
+      var fields = checkout.fields || {};
+      Object.keys(fields).forEach(function (k) {
+        var inp = document.createElement("input");
+        inp.type = "hidden";
+        inp.name = k;
+        inp.value = String(fields[k] == null ? "" : fields[k]);
+        form.appendChild(inp);
+      });
+      document.body.appendChild(form);
+      form.submit();
+    }
+
+    if (lockSeatBtn) {
+      lockSeatBtn.addEventListener("click", function () {
+        if (isSubmittingEnroll) return;
+        if (courseSelect && !courseSelect.value.trim()) {
+          if (enrollFeedback) {
+            enrollFeedback.innerHTML =
+              '<div class="form-alert" role="alert"><span class="alert-mark">!</span>Please select an interested course before locking your seat.</div>';
+          }
+          courseSelect.focus();
+          return;
+        }
+        if (!f.checkValidity()) {
+          f.reportValidity();
+          return;
+        }
+
+        isSubmittingEnroll = true;
+        setEnrollButtonsBusy(true, "pay");
+        if (enrollFeedback) enrollFeedback.innerHTML = "";
+
+        var payUrl = lockSeatBtn.getAttribute("data-pay-url") || "payment/create-order";
+        fetch(payUrl, {
+          method: "POST",
+          headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
+          body: new FormData(f)
+        })
+          .then(function (res) {
+            return res.json().catch(function () {
+              return { ok: false, message: "Unexpected server response." };
+            });
+          })
+          .then(function (data) {
+            if (data && data.ok && data.payment_link_url) {
+              if (data.is_local_host && data.status_url) {
+                var payWin = window.open(data.payment_link_url, "_blank", "noopener");
+                if (payWin) {
+                  window.location.href = data.status_url;
+                  return;
+                }
+              }
+              window.location.href = data.payment_link_url;
+              return;
+            }
+            if (data && data.ok && data.checkout && data.checkout.action) {
+              submitPayUCheckout(data.checkout);
+              return;
+            }
+            if (data && data.ok && data.status_url) {
+              window.location.href = data.status_url;
+              return;
+            }
+            isSubmittingEnroll = false;
+            setEnrollButtonsBusy(false, "pay");
+            if (enrollFeedback) {
+              enrollFeedback.innerHTML =
+                '<div class="form-alert" role="alert"><span class="alert-mark">!</span>' +
+                escapeHtml((data && data.message) || "Unable to start payment. Please try again.") +
+                "</div>";
+            }
+          })
+          .catch(function () {
+            isSubmittingEnroll = false;
+            setEnrollButtonsBusy(false, "pay");
+            if (enrollFeedback) {
+              enrollFeedback.innerHTML =
+                '<div class="form-alert" role="alert"><span class="alert-mark">!</span>Network error. Please try again.</div>';
+            }
+          });
+      });
+    }
+
     f.addEventListener("submit", function (event) {
+      if (isSubmittingEnroll) {
+        event.preventDefault();
+        return;
+      }
       if (!f.checkValidity()) {
         event.preventDefault();
         f.reportValidity();
@@ -1149,13 +1320,8 @@
       if (!window.fetch) return; // Fallback to normal POST
       event.preventDefault();
 
-      var b = f.querySelector("button[type=submit]");
-      var label = b ? b.querySelector(".btn-label") : null;
-      if (b) {
-        b.disabled = true;
-        b.setAttribute("aria-busy", "true");
-      }
-      if (label) label.textContent = "Submitting\u2026";
+      isSubmittingEnroll = true;
+      setEnrollButtonsBusy(true, "enquire");
       if (enrollFeedback) enrollFeedback.innerHTML = "";
 
       fetch(f.action, {
@@ -1182,7 +1348,7 @@
             studentPass.hidden = false;
             f.reset();
             syncWebStackVisibility();
-            if (resumeFileLabel) resumeFileLabel.textContent = "Upload PDF or Word resume (Optional · Max 5 MB)";
+            if (resumeFileLabel) resumeFileLabel.textContent = "Upload PDF or Word resume (Required \u00b7 Max 5 MB)";
             updateFormProgress();
           } else if (enrollFeedback) {
             enrollFeedback.innerHTML =
@@ -1198,11 +1364,8 @@
           }
         })
         .finally(function () {
-          if (b) {
-            b.disabled = false;
-            b.removeAttribute("aria-busy");
-          }
-          if (label) label.textContent = "Enroll Now";
+          isSubmittingEnroll = false;
+          setEnrollButtonsBusy(false, "enquire");
         });
     });
   }
@@ -1236,14 +1399,23 @@
   var navLinksEl = document.getElementById("navLinks");
   var navGlider = document.getElementById("navGlider");
   var navCta = document.getElementById("navCta");
-  var navAnchors = Array.prototype.slice.call(document.querySelectorAll(".links a"));
+  var navAnchors = Array.prototype.slice.call(
+    document.querySelectorAll(".links > a, .links > .nav-dd > .nav-dd-trigger")
+  );
   var anchorBySection = {};
   navAnchors.forEach(function (a) {
     var href = a.getAttribute("href") || "";
     if (href.charAt(0) === "#") anchorBySection[href.slice(1)] = a;
+    var extra = a.getAttribute("data-sections");
+    if (extra) {
+      extra.split(",").forEach(function (sec) {
+        sec = sec.trim();
+        if (sec) anchorBySection[sec] = a;
+      });
+    }
   });
 
-  var trackedSections = ["home", "about", "course", "mentors", "partners", "how", "enroll", "contact"]
+  var trackedSections = ["home", "about", "course", "how", "contact"]
     .map(function (id) {
       var el = document.getElementById(id);
       return el ? { id: id, el: el } : null;
@@ -1348,22 +1520,12 @@
     var y = typeof scrollYVal === "number" ? scrollYVal : (window.scrollY || window.pageYOffset || 0);
     var secId = getActiveSectionId(y);
     if (!force && secId === lastActiveSecId) return;
-    var hash = secId === "home" ? "" : "#" + secId;
-    // Let the browser land on an incoming fragment before syncing it to scroll.
-    if (secId !== lastActiveSecId && (lastActiveSecId !== null || !location.hash || location.hash === "#home")) {
-      if (location.hash !== hash) {
-        history.replaceState(history.state, "", location.pathname + location.search + hash);
-      }
-    }
     lastActiveSecId = secId;
 
     var activeLink = anchorBySection[secId] || null;
     navAnchors.forEach(function (a) {
       a.classList.toggle("active", a === activeLink);
     });
-    if (navCta) {
-      navCta.classList.toggle("is-current", secId === "enroll");
-    }
     if (!isHoveringNav) {
       positionNavGlider(activeLink);
     }

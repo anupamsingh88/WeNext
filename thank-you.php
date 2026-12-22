@@ -1,5 +1,7 @@
 <?php
 $brandConfig = require __DIR__ . '/config.php';
+require_once __DIR__ . '/db.php';
+$activeBrand = loadBrandLogo($conn ?? null, $brandConfig);
 session_start();
 ?>
 <!DOCTYPE html>
@@ -8,7 +10,7 @@ session_start();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Enrollment Successful | WeNext</title>
-    <link rel="icon" type="image/png" href="assets/image/favicon.png?v=<?= @filemtime(__DIR__ . '/assets/image/favicon.png') ?: 1 ?>">
+    <link rel="icon" type="image/webp" href="assets/image/favicon.webp?v=<?= @filemtime(__DIR__ . '/assets/image/favicon.webp') ?: 1 ?>">
     <link rel="stylesheet" href="assets/css/theme.css">
 
     <style>
@@ -134,10 +136,7 @@ session_start();
 <body>
     <main class="success-card">
         <a class="site-logo" href="home" aria-label="WeNext home">
-            <?php /*
-            <img src="assets/image/wenextlogo.png?v=<?= @filemtime(__DIR__ . '/assets/image/wenextlogo.png') ?: 1 ?>" alt="WeNext Tech Academy" width="2172" height="724">
-            */ ?>
-            <img src="<?= htmlspecialchars($brandConfig['logo_src'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($brandConfig['logo_alt'], ENT_QUOTES, 'UTF-8') ?>" width="<?= (int) $brandConfig['logo_width'] ?>" height="<?= (int) $brandConfig['logo_height'] ?>">
+            <img src="<?= htmlspecialchars($activeBrand['logo_src'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($activeBrand['logo_alt'], ENT_QUOTES, 'UTF-8') ?>" width="<?= (int) $activeBrand['logo_width'] ?>" height="<?= (int) $activeBrand['logo_height'] ?>">
         </a>
         <div class="success-icon">&#10003;</div>
 

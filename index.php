@@ -4,16 +4,23 @@ session_start();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/includes/helpers.php';
 require_once __DIR__ . '/includes/course-catalog.php';
+require_once __DIR__ . '/includes/payment/PayUConfig.php';
 
 $siteCfg = require __DIR__ . '/config.php';
 
 $cfg = array_merge($siteCfg, [
   'nav' => [
     ['#home', 'Home'],
-    ['#about', 'About'],
+    [
+      '#about',
+      'About',
+      [
+        ['#about', 'About Us'],
+        ['#mentors', 'Our Team'],
+        ['#partners', 'Partners'],
+      ],
+    ],
     ['#course', 'Courses'],
-    ['#mentors', 'Our Team'],
-    ['#partners', 'Partners'],
     ['#how', 'How it works'],
     ['#contact', 'Contact'],
   ],
@@ -28,7 +35,7 @@ $cfg = array_merge($siteCfg, [
     ['#contact', 'Contact'],
   ],
   'features' => [
-    ['calendar', '3 Months', 'Intensive', 'o', '12-Week Lab'],
+    ['calendar', '3 Months', 'Training', 'o', 'Practical Program'],
     ['layers', 'Practical', 'Projects', 'n', 'Real Workflows'],
     ['users', '1-on-1', 'Mentorship', 'n', 'Daily Guidance'],
     ['cert', 'Industry-Ready', 'Certificate', 'o', 'Verified WKT ID'],
@@ -65,19 +72,10 @@ $cfg = array_merge($siteCfg, [
 
 $partners = $cfg['partners'];
 $benefits = $cfg['benefits'];
-/*
-$logo = $cfg['logo'];
-$logoVer = @filemtime(__DIR__ . '/' . ltrim($logo, '/')) ?: 1;
-$logoSrc = $logo . '?v=' . $logoVer;
-*/
-/*
-$logoSrc = $cfg['logo_src'];
-*/
-/*
-$homeWordmark = $cfg['home_wordmark'];
-$homeLogoSrc = $homeWordmark . '?v=' . (@filemtime(__DIR__ . '/' . $homeWordmark) ?: 1);
-*/
-$faviconSrc = 'assets/image/favicon.png?v=' . (@filemtime(__DIR__ . '/assets/image/favicon.png') ?: 1);
+$activeBrand = loadBrandLogo($conn ?? null, $cfg);
+$logoSrc = $activeBrand['logo_src'];
+$cfg['logo_alt'] = $activeBrand['logo_alt'];
+$faviconSrc = 'assets/image/favicon.webp?v=' . (@filemtime(__DIR__ . '/assets/image/favicon.webp') ?: 1);
 $contact = $cfg['contact'];
 $mapUrl = 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode(implode(', ', $contact['address']));
 
@@ -85,8 +83,8 @@ $h = static fn($s): string => h($s);
 
 $status = $_GET['status'] ?? '';
 $preselectedCourse = trim((string) ($_GET['course'] ?? ''));
-$preselectedPlan   = trim((string) ($_GET['plan'] ?? ''));
-$preselectedStack  = trim((string) ($_GET['stack'] ?? ''));
+$preselectedPlan = trim((string) ($_GET['plan'] ?? ''));
+$preselectedStack = trim((string) ($_GET['stack'] ?? ''));
 $preselectedStackNormalized = '';
 if (stripos($preselectedStack, 'counsel') !== false) {
   $preselectedStackNormalized = 'Need counseling (PHP or MERN)';
@@ -102,18 +100,18 @@ if ($statusMessage === '') {
   $statusMessage = 'Something went wrong. Please check your details and try again.';
 }
 
-$siteContent     = loadSiteContent($conn);
+$siteContent = loadSiteContent($conn);
 $studioSchedules = loadStudioSchedules($conn);
-$heroCopy        = $siteContent['hero_copy'];
-$heroSim         = $siteContent['hero_simulator'];
-$studioBento     = $siteContent['studio_bento'];
+$heroCopy = $siteContent['hero_copy'];
+$heroSim = $siteContent['hero_simulator'];
+$studioBento = $siteContent['studio_bento'];
 $cfg['skills_ticker'] = !empty($siteContent['skills_ticker']) ? $siteContent['skills_ticker'] : $cfg['skills_ticker'];
-$cfg['commitments']   = !empty($siteContent['commitments']) ? $siteContent['commitments'] : $cfg['commitments'];
+$cfg['commitments'] = !empty($siteContent['commitments']) ? $siteContent['commitments'] : $cfg['commitments'];
 
-$homeCourses              = loadHomeCourses($conn, $cfg['categories']);
-$homeCourseCategories     = loadHomeCourseCategories($conn, $cfg['categories']);
+$homeCourses = loadHomeCourses($conn, $cfg['categories']);
+$homeCourseCategories = loadHomeCourseCategories($conn, $cfg['categories']);
 $detailedCourseCategories = loadCourseCatalogPayload($conn);
-$teamMembers              = loadTeamMembers($conn, true);
+$teamMembers = loadTeamMembers($conn, true);
 
 $enrollCourseOptions = [];
 foreach ($homeCourses as $c) {
@@ -123,6 +121,10 @@ foreach ($homeCourses as $c) {
 }
 $enrollCourseOptions = array_values(array_unique($enrollCourseOptions));
 $nextYear = (int) date('Y') + 1;
+$seatDeposits = array_unique(array_map(
+    static fn(string $plan): string => '₹' . number_format(PayUConfig::seatLockAmountForPlan($plan)),
+    ['3000', '5000']
+));
 
 $featIcons = [
   'calendar' => '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="6" y="9" width="36" height="32" rx="5"/><path d="M6 19h36M15 5v8M33 5v8M14 26h2M22 26h2M30 26h2M14 33h2M22 33h2"/></svg>',
@@ -142,11 +144,7 @@ $featIcons = [
     content="WeNext teaches full stack web development, graphic design, and digital productivity through real industry projects.">
   <title>WeNext – Empowering Talent. Building Careers.</title>
   <link rel="icon" type="image/png" href="<?= $h($faviconSrc) ?>">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@500;600;700;800&display=swap"
-    rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/fonts.css?v=<?= @filemtime(__DIR__ . '/assets/css/fonts.css') ?: 1 ?>">
   <link rel="stylesheet" href="assets/css/theme.css?v=<?= @filemtime(__DIR__ . '/assets/css/theme.css') ?: 1 ?>">
   <link rel="stylesheet" href="assets/css/style.css?v=<?= @filemtime(__DIR__ . '/assets/css/style.css') ?: 1 ?>">
 </head>
@@ -155,20 +153,6 @@ $featIcons = [
   <a class="skip" href="#about">Skip to content</a>
 
   <!-- ===== FLOATING PILL NAVBAR ===== -->
-  <?php /*
-  <div class="nav-wrap">
-    <nav id="nav" aria-label="Main navigation">
-      <div class="nav-in">
-        <a class="logo" href="#home" aria-label="WeNext home">
-          <span class="logo-frame">
-            <span class="logo-mark-clip">
-              <img src="<?= $h($logoSrc) ?>" alt="<?= $h($cfg['logo_alt']) ?>" width="<?= (int) $cfg['logo_width'] ?>"
-                height="<?= (int) $cfg['logo_height'] ?>">
-            </span>
-          </span>
-        </a>
-        <span class="nav-sep" aria-hidden="true"></span>
-  */ ?>
   <div class="home-logo-row">
     <div class="wrap">
       <?php include __DIR__ . '/includes/home-brand.php'; ?>
@@ -176,27 +160,51 @@ $featIcons = [
   </div>
   <div class="home-masthead" id="homeMasthead">
     <div class="wrap home-masthead-row">
-      <?php /*
-      <?php include __DIR__ . '/includes/home-brand.php'; ?>
-      */ ?>
       <nav class="home-nav" id="nav" aria-label="Main navigation">
-      <div class="nav-in">
-        <button class="menu" id="menuButton" type="button" aria-expanded="false" aria-controls="navRight">Menu</button>
-        <div class="nav-right" id="navRight">
-          <div class="links" id="navLinks">
-            <span class="nav-glider" id="navGlider" aria-hidden="true"></span>
-            <?php foreach ($cfg['nav'] as $ni => $item): ?><a href="<?= $h($item[0]) ?>" <?= $ni === 0 ? ' class="active"' : '' ?>><?= $h($item[1]) ?></a><?php endforeach; ?>
+        <div class="nav-in">
+          <button class="menu" id="menuButton" type="button" aria-expanded="false"
+            aria-controls="navRight">Menu</button>
+          <div class="nav-right" id="navRight">
+            <div class="links" id="navLinks">
+              <span class="nav-glider" id="navGlider" aria-hidden="true"></span>
+              <?php foreach ($cfg['nav'] as $ni => $item):
+                $subItems = $item[2] ?? [];
+                if (!empty($subItems)): ?>
+                  <div class="nav-dd" data-nav-dd>
+                    <a href="<?= $h($item[0]) ?>" class="nav-dd-trigger" aria-haspopup="true" aria-expanded="false">
+                      <?= $h($item[1]) ?>
+                      <svg class="nav-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+                    </a>
+                    <div class="nav-dd-menu" role="menu">
+                      <?php foreach ($subItems as $sub): ?>
+                        <a href="<?= $h($sub[0]) ?>" role="menuitem"><?= $h($sub[1]) ?></a>
+                      <?php endforeach; ?>
+                    </div>
+                  </div>
+                <?php else: ?>
+                  <a href="<?= $h($item[0]) ?>"<?= $ni === 0 ? ' class="active"' : '' ?>><?= $h($item[1]) ?></a>
+                <?php endif;
+              endforeach; ?>
+            </div>
+            <div class="nav-dd nav-portal-dd" data-nav-dd>
+              <button type="button" class="btn nav-portal-btn nav-dd-trigger" aria-haspopup="true" aria-expanded="false">
+                Portals
+                <svg class="nav-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+              </button>
+              <div class="nav-dd-menu nav-dd-menu-right" role="menu">
+                <a href="student" role="menuitem">Student Portal</a>
+                <a href="https://risingayodhya.com/WENEXT1/public/" role="menuitem">Exam Portal</a>
+              </div>
+            </div>
+            <a class="btn btn-coral nav-cta" id="navCta" href="book-seat">
+              Lock Seat / Enroll
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+            </a>
           </div>
-          <a class="btn nav-cta" href="https://risingayodhya.com/WENEXT1/public/">Exam Portal</a>
-          <a class="btn btn-coral nav-cta" id="navCta" href="#enroll">
-            Enroll now
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 12h14M13 6l6 6-6 6" />
-            </svg>
-          </a>
         </div>
-      </div>
-    </nav>
+      </nav>
     </div>
   </div>
 
@@ -224,9 +232,15 @@ $featIcons = [
             <a class="btn btn-ocean-outline" href="#enroll">Book Free Counseling</a>
           </div>
           <div class="hero-metrics hero-anim" aria-label="Program highlights">
-            <div class="metric-item"><strong data-count="<?= (int) ($heroCopy['m1_val'] ?? 3) ?>" data-suffix="<?= $h($heroCopy['m1_suffix'] ?? ' Months') ?>"><?= $h(($heroCopy['m1_val'] ?? '3') . ($heroCopy['m1_suffix'] ?? ' Months')) ?></strong><span><?= $h($heroCopy['m1_label'] ?? 'Intensive Training') ?></span></div>
-            <div class="metric-item"><strong data-count="<?= (int) ($heroCopy['m2_val'] ?? 100) ?>" data-suffix="<?= $h($heroCopy['m2_suffix'] ?? '%') ?>"><?= $h(($heroCopy['m2_val'] ?? '100') . ($heroCopy['m2_suffix'] ?? '%')) ?></strong><span><?= $h($heroCopy['m2_label'] ?? 'Live Projects') ?></span></div>
-            <div class="metric-item"><strong data-count="<?= (int) ($heroCopy['m3_val'] ?? 12) ?>" data-suffix="<?= $h($heroCopy['m3_suffix'] ?? ' Weeks') ?>"><?= $h(($heroCopy['m3_val'] ?? '12') . ($heroCopy['m3_suffix'] ?? ' Weeks')) ?></strong><span><?= $h($heroCopy['m3_label'] ?? 'Structured Roadmap') ?></span></div>
+            <div class="metric-item"><strong data-count="<?= (int) ($heroCopy['m1_val'] ?? 3) ?>"
+                data-suffix="<?= $h($heroCopy['m1_suffix'] ?? ' Months') ?>"><?= $h(($heroCopy['m1_val'] ?? '3') . ($heroCopy['m1_suffix'] ?? ' Months')) ?></strong><span><?= $h($heroCopy['m1_label'] ?? 'Intensive Training') ?></span>
+            </div>
+            <div class="metric-item"><strong data-count="<?= (int) ($heroCopy['m2_val'] ?? 100) ?>"
+                data-suffix="<?= $h($heroCopy['m2_suffix'] ?? '%') ?>"><?= $h(($heroCopy['m2_val'] ?? '100') . ($heroCopy['m2_suffix'] ?? '%')) ?></strong><span><?= $h($heroCopy['m2_label'] ?? 'Live Projects') ?></span>
+            </div>
+            <div class="metric-item"><strong data-count="<?= (int) ($heroCopy['m3_val'] ?? 12) ?>"
+                data-suffix="<?= $h($heroCopy['m3_suffix'] ?? ' Weeks') ?>"><?= $h(($heroCopy['m3_val'] ?? '12') . ($heroCopy['m3_suffix'] ?? ' Weeks')) ?></strong><span><?= $h($heroCopy['m3_label'] ?? 'Structured Roadmap') ?></span>
+            </div>
           </div>
         </div>
       </div>
@@ -256,7 +270,8 @@ $featIcons = [
                   aria-selected="true">&lt;/&gt; <?= $h($heroSim['tab_code']) ?></button>
                 <button type="button" role="tab" class="sim-tab" data-sim="design" aria-selected="false">&#10022;
                   <?= $h($heroSim['tab_design']) ?></button>
-                <button type="button" role="tab" class="sim-tab" data-sim="office" aria-selected="false">&#8862; <?= $h($heroSim['tab_office']) ?></button>
+                <button type="button" role="tab" class="sim-tab" data-sim="office" aria-selected="false">&#8862;
+                  <?= $h($heroSim['tab_office']) ?></button>
               </div>
               <div class="sim-progress" aria-hidden="true"><span id="simProgressBar"></span></div>
             </div>
@@ -360,7 +375,8 @@ $featIcons = [
                         class="sw sw-coral"></span>Prussian Lion</button>
                     <button type="button" class="swatch-btn" data-poster-accent="ocean"><span
                         class="sw sw-ocean"></span>Columbia Blue</button>
-                    <button type="button" class="swatch-btn" data-poster-accent="sky"><span class="sw sw-sky"></span>Warm
+                    <button type="button" class="swatch-btn" data-poster-accent="sky"><span
+                        class="sw sw-sky"></span>Warm
                       Wheat</button>
                     <div class="layer-chip" id="designExportChip">Export: Brand_Deck.svg</div>
                   </div>
@@ -416,7 +432,8 @@ $featIcons = [
           <!-- Floating Certificate Pill Bottom (Offset left so it never overlaps CTA) -->
           <div class="float-badge fb-bottom" aria-hidden="true">
             <span class="fb-tag">WKT</span>
-            <div><strong><?= $h($heroSim['bottom_title']) ?></strong><small><?= $h($heroSim['bottom_sub']) ?></small></div>
+            <div><strong><?= $h($heroSim['bottom_title']) ?></strong><small><?= $h($heroSim['bottom_sub']) ?></small>
+            </div>
           </div>
         </div>
       </div>
@@ -429,7 +446,7 @@ $featIcons = [
       <?php foreach ([0, 1] as $pass):
         foreach ($cfg['skills_ticker'] as $skill): ?>
           <span<?= $pass ? ' aria-hidden="true"' : '' ?>><?= $h($skill) ?></span>
-              <?php endforeach; endforeach; ?>
+          <?php endforeach; endforeach; ?>
     </div>
   </div>
 
@@ -471,9 +488,9 @@ $featIcons = [
               execution. Learners work with real workflows, live projects, and dedicated mentorship to graduate
               confident and job-ready.</p>
             <div class="about-micro-stats" aria-hidden="true">
-              <span><strong>+3.4x</strong> Skill Velocity</span>
-              <span><strong>4+</strong> Portfolio Builds</span>
-              <span><strong>1:1</strong> Mentor Review</span>
+              <span><strong>3 Months</strong> Training</span>
+              <span><strong>Live</strong> Projects</span>
+              <span><strong>1:1</strong> Mentorship</span>
             </div>
           </div>
         </div>
@@ -486,19 +503,19 @@ $featIcons = [
                   <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
                   <circle cx="12" cy="12" r="3" />
                 </svg></span>
-              <span class="fc-badge">Vision &middot; 01</span>
+              <span class="fc-badge">Vision</span>
             </div>
             <h3>Tomorrow’s <span class="serif-inline">Professionals</span></h3>
-            <p>Equipping students with hands-on technical mastery, portfolio proof, and career readiness.</p>
+            <p>Equipping students with hands-on technical skills, real project experience, and career readiness.</p>
             <div class="vision-pills" aria-hidden="true">
-              <span><strong>3 Months</strong> Intensive</span>
+              <span><strong>3 Months</strong> Training</span>
               <span><strong>12 Weeks</strong> Roadmap</span>
-              <span><strong>1:1</strong> Mentor Sync</span>
+              <span><strong>1:1</strong> Mentor Guidance</span>
             </div>
             <div class="bento-spark" aria-hidden="true">
               <div class="spark-kpis">
-                <span class="spark-pill"><i class="sp-dot"></i>Live Career Index</span>
-                <span class="spark-metric">94% Readiness</span>
+                <span class="spark-pill"><i class="sp-dot"></i>Skill Growth</span>
+                <span class="spark-metric">12 Weeks</span>
               </div>
               <svg viewBox="0 0 260 66" fill="none">
                 <path class="spark-grid" d="M0 54H260M0 32H260M0 10H260" />
@@ -507,8 +524,8 @@ $featIcons = [
                 <circle class="spark-dot" cx="252" cy="8" r="4.5" />
               </svg>
               <div class="spark-foot">
-                <span>Week 01 Baseline</span>
-                <span>Week 12 Job-Ready</span>
+                <span>Week 01</span>
+                <span>Week 12</span>
               </div>
             </div>
           </article>
@@ -520,25 +537,84 @@ $featIcons = [
                   <rect x="3" y="4" width="18" height="12" rx="2" />
                   <path d="M2 20h20M9.5 8.5L8 10l1.5 1.5M14.5 8.5L16 10l-1.5 1.5" />
                 </svg></span>
-              <span class="fc-badge">Methodology &middot; 02</span>
+              <span class="fc-badge">How You Learn</span>
             </div>
             <h3>Learning by <span class="serif-inline">Doing</span></h3>
-            <p>Watch or click any stage to inspect our weekly studio workflow:</p>
+            <p>Every week follows a clear, practical build cycle:</p>
             <div class="pipe-box">
               <div class="pipe-pills" role="tablist" aria-label="Learning pipeline stages">
                 <button type="button" class="pipe-pill is-active" data-pipe-idx="0"
-                  data-pipe="Plan, wireframe &amp; architect real client briefs."
-                  data-deliverable="Output: Architecture Spec">01 Plan</button>
+                  data-pipe="Plan and structure real project requirements."
+                  data-deliverable="Step 01 · Project Plan">01 Plan</button>
                 <button type="button" class="pipe-pill" data-pipe-idx="1"
-                  data-pipe="Build production code, designs, &amp; office workflows."
-                  data-deliverable="Output: Live App / Brand Kit">02 Build</button>
+                  data-pipe="Build real websites, designs, and office workflows."
+                  data-deliverable="Step 02 · Hands-on Build">02 Build</button>
                 <button type="button" class="pipe-pill" data-pipe-idx="2"
-                  data-pipe="Review with mentors, debug, &amp; ship to portfolio."
-                  data-deliverable="Output: Verified Portfolio">03 Ship</button>
+                  data-pipe="Review with mentors and add to your portfolio."
+                  data-deliverable="Step 03 · Portfolio Ready">03 Ship</button>
               </div>
               <div class="pipe-track" aria-hidden="true"><span id="pipeProgress" style="width: 33.3%;"></span></div>
-              <p class="pipe-output" id="pipeOutput">Plan, wireframe &amp; architect real client briefs.</p>
-              <span class="pipe-deliv" id="pipeDeliverable">Output: Architecture Spec</span>
+              <div class="pipe-output">
+                <svg class="pipe-art" data-stage="0" viewBox="0 0 300 116" aria-hidden="true"
+                  fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <defs>
+                    <g id="pipeSite">
+                      <rect x="3" y="5" width="156" height="88" rx="9" fill="currentColor" opacity=".1" stroke="none"/>
+                      <rect width="156" height="88" rx="9" fill="white"/>
+                      <path d="M1 16h154"/>
+                      <path d="M10 8h.1m6 0h.1m6 0h.1" stroke="var(--lion)" stroke-width="4"/>
+                      <rect x="86" y="25" width="60" height="38" rx="4" fill="#cfe4f5" stroke="none"/>
+                      <path d="M86 59l19-19 14 14 10-9 17 14v4H86Z" fill="#5686a6" stroke="none"/>
+                      <circle cx="124" cy="35" r="5" fill="var(--lion)" stroke="none"/>
+                      <path d="M13 30h52m-52 8h36" stroke-width="5"/>
+                      <path d="M12 47h58m-58 5h44" opacity=".4"/>
+                      <path d="M14 61h24" stroke="var(--lion)" stroke-width="6"/>
+                      <path d="M16 76h31m16 0h31m16 0h30" stroke="#dce9ed" stroke-width="10"/>
+                    </g>
+                  </defs>
+                  <!-- Plan -->
+                  <g class="pipe-scene">
+                    <path class="pipe-draw" pathLength="1" d="M48 37h18q8 0 8 8v13h152V37h26m-26 21v24h26" stroke="var(--lion)"/>
+                    <rect x="83" y="12" width="134" height="92" rx="9" fill="white"/>
+                    <path d="M83 29h134M94 21h16m68 0h7m8 0h11"/>
+                    <g class="pipe-pop">
+                      <rect x="94" y="39" width="51" height="39" rx="3" fill="#e0edf6"/>
+                      <path d="M96 41l47 35m0-35L96 76" opacity=".45"/>
+                      <path d="M155 43h46m-46 9h33m-33 8h42"/>
+                      <rect x="155" y="68" width="25" height="9" rx="3" fill="var(--lion)" stroke="none"/>
+                      <path d="M94 90h111" stroke-dasharray="4 5" opacity=".5"/>
+                    </g>
+                    <g fill="white">
+                      <rect x="16" y="21" width="32" height="32" rx="8"/>
+                      <rect x="252" y="23" width="28" height="28" rx="7"/>
+                      <rect x="252" y="68" width="28" height="28" rx="7"/>
+                    </g>
+                    <path d="M25 32h14m-14 5h14m-14 5h8M260 37h12m-6-6v12M260 82l4 4 8-9"/>
+                  </g>
+                  <!-- Build -->
+                  <g class="pipe-scene">
+                    <rect x="22" y="9" width="145" height="91" rx="9" fill="currentColor"/>
+                    <path d="M34 20h.1m7 0h.1m7 0h.1" stroke="var(--lion)" stroke-width="4"/>
+                    <path d="M23 29h143M37 39v49" stroke="white" opacity=".25"/>
+                    <g stroke-width="4">
+                      <path class="pipe-draw" pathLength="1" d="M48 41h29m9 0h24M60 52h34M60 63h49M48 85h23" stroke="#b6dcf6"/>
+                      <path class="pipe-draw" pathLength="1" d="M104 52h11M60 74h19m9 0h19" stroke="#e2bc91"/>
+                    </g>
+                    <use href="#pipeSite" x="121" y="20" class="pipe-pop"/>
+                  </g>
+                  <!-- Ship -->
+                  <g class="pipe-scene">
+                    <use href="#pipeSite" x="66" y="13"/>
+                    <g class="pipe-pop">
+                      <circle cx="219" cy="79" r="25" fill="currentColor" stroke="white" stroke-width="4"/>
+                      <path class="pipe-draw" pathLength="1" d="M208 79l8 8 15-17" stroke="white" stroke-width="4"/>
+                      <path d="M38 35h14m-7-7v14m200-11h16m-8-8v16M34 81l6-6m215 12 7 5" stroke="var(--lion)" stroke-width="3"/>
+                    </g>
+                  </g>
+                </svg>
+                <span id="pipeOutput">Plan and structure real project requirements.</span>
+              </div>
+              <span class="pipe-deliv" id="pipeDeliverable">Step 01 · Project Plan</span>
             </div>
           </article>
 
@@ -549,7 +625,7 @@ $featIcons = [
                   <circle cx="12" cy="9" r="6" />
                   <path d="M8.5 14L7 22l5-3 5 3-1.5-8" />
                 </svg></span>
-              <span class="fc-badge">Guarantee &middot; 03</span>
+              <span class="fc-badge">Our Promise</span>
             </div>
             <h3>Our <span class="serif-inline">Commitment</span></h3>
             <ul class="ticks" id="commitList">
@@ -561,7 +637,7 @@ $featIcons = [
             </ul>
             <div class="commit-foot">
               <span class="commit-dot" aria-hidden="true"></span>
-              <span>4/4 Studio Standards Active</span>
+              <span>Practical Training Focus</span>
             </div>
           </article>
         </div>
@@ -581,7 +657,9 @@ $featIcons = [
                 <p><?= $h($studioBento['subtext']) ?></p>
                 <a class="sb-cta" href="#course">
                   <?= $h($studioBento['cta_label']) ?>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 12h14M13 6l6 6-6 6" />
+                  </svg>
                 </a>
               </div>
 
@@ -615,7 +693,8 @@ $featIcons = [
               <strong id="sbDayTitle"><?= $h($firstSched['day_title'] ?? 'Mon, Batch 2026') ?></strong>
               <div class="sb-sched-nav">
                 <span class="sb-today-pill" id="sbTodayBadge"><?= $h($firstSched['badge_text'] ?? 'Today') ?></span>
-                <button type="button" class="sb-day-btn" id="sbPrevDay" aria-label="Previous day schedule">&lsaquo;</button>
+                <button type="button" class="sb-day-btn" id="sbPrevDay"
+                  aria-label="Previous day schedule">&lsaquo;</button>
                 <button type="button" class="sb-day-btn" id="sbNextDay" aria-label="Next day schedule">&rsaquo;</button>
               </div>
             </div>
@@ -623,19 +702,23 @@ $featIcons = [
               <span>10AM</span><span>12PM</span><span>2PM</span><span>4PM</span><span>6PM</span>
             </div>
             <div class="sb-lanes">
-              <div class="sb-event ev-coral" id="sbEv1" style="grid-column: <?= $h($firstSched['ev1_span'] ?? '1 / 4') ?>;">
+              <div class="sb-event ev-coral" id="sbEv1"
+                style="grid-column: <?= $h($firstSched['ev1_span'] ?? '1 / 4') ?>;">
                 <b><?= $h($firstSched['ev1_title'] ?? 'Full Stack Lab') ?></b>
                 <small><?= $h($firstSched['ev1_time'] ?? '10:00 AM – 12:30 PM') ?></small>
               </div>
-              <div class="sb-event ev-white" id="sbEv2" style="grid-column: <?= $h($firstSched['ev2_span'] ?? '4 / 6') ?>;">
+              <div class="sb-event ev-white" id="sbEv2"
+                style="grid-column: <?= $h($firstSched['ev2_span'] ?? '4 / 6') ?>;">
                 <b><?= $h($firstSched['ev2_title'] ?? 'Mentor Review') ?></b>
                 <small><?= $h($firstSched['ev2_time'] ?? '4:00 PM – 5:30 PM') ?></small>
               </div>
-              <div class="sb-event ev-white" id="sbEv3" style="grid-column: <?= $h($firstSched['ev3_span'] ?? '3 / 5') ?>;">
+              <div class="sb-event ev-white" id="sbEv3"
+                style="grid-column: <?= $h($firstSched['ev3_span'] ?? '3 / 5') ?>;">
                 <b><?= $h($firstSched['ev3_title'] ?? 'Design Critique') ?></b>
                 <small><?= $h($firstSched['ev3_time'] ?? '1:00 PM – 2:30 PM') ?></small>
               </div>
-              <div class="sb-event ev-mint" id="sbEv4" style="grid-column: <?= $h($firstSched['ev4_span'] ?? '2 / 6') ?>;">
+              <div class="sb-event ev-mint" id="sbEv4"
+                style="grid-column: <?= $h($firstSched['ev4_span'] ?? '2 / 6') ?>;">
                 <b><?= $h($firstSched['ev4_title'] ?? 'Live Project Sprint') ?></b>
                 <small><?= $h($firstSched['ev4_time'] ?? '11:30 AM – 5:30 PM') ?></small>
               </div>
@@ -663,8 +746,8 @@ $featIcons = [
         <div class="grid">
           <?php $i = 0;
           $trackPhotos = [
-            'technical'     => 'assets/image/course-dev.jpg',
-            'graphics'      => 'assets/image/course-design.jpg',
+            'technical' => 'assets/image/course-dev.jpg',
+            'graphics' => 'assets/image/course-design.jpg',
             'non-technical' => 'assets/image/course-office.jpg',
           ];
           foreach ($homeCourseCategories as $key => $cat):
@@ -717,169 +800,183 @@ $featIcons = [
     </section>
 
     <?php if (!empty($teamMembers)): ?>
-    <!-- ===== MENTORS & TRAINERS: DYNAMIC DB PROFILES + ROLE FILTERS + FLOATING SUMMARY ===== -->
-    <section id="mentors">
-      <div class="sec-bg" aria-hidden="true">
-        <div class="sec-bg-dots"></div>
-      </div>
-      <div class="wrap">
-        <?php
-        $mentorRoleCounts = [];
-        foreach ($teamMembers as $tmItem) {
-          $rLabel = trim((string) ($tmItem['role'] ?? 'Software Developer'));
-          if ($rLabel === '') {
-            $rLabel = 'Software Developer';
-          }
-          $mentorRoleCounts[$rLabel] = ($mentorRoleCounts[$rLabel] ?? 0) + 1;
-        }
-        $totalMentors = count($teamMembers);
-        ?>
-        <div class="px-layer">
-          <div class="mentors-head rv">
-            <span class="mentors-top-pill">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
-                <circle cx="9" cy="7" r="4"/>
-                <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
-                <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-              </svg>
-              Our Mentors &amp; Trainers
-            </span>
-
-            <div class="mentors-hero-row">
-              <div class="mentors-hero-copy">
-                <h2>
-                  Learn Directly from
-                  <span class="serif-word mentors-accent">
-                    Real Builders
-                    <svg class="mentors-swoosh" viewBox="0 0 220 14" fill="none" preserveAspectRatio="none" aria-hidden="true">
-                      <path d="M3 11.5C68 3 150 2 217 9.5" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
-                    </svg>
-                  </span>
-                </h2>
-                <p class="lead">Get guided by industry experts who build, deploy, and scale real-world solutions. Learn from their practical experience, not just theory.</p>
-              </div>
-
-              <div class="mentors-highlights" aria-label="Training mentorship highlights">
-                <div class="mh-item">
-                  <span class="mh-ic" aria-hidden="true">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <polyline points="16 18 22 12 16 6"/>
-                      <polyline points="8 6 2 12 8 18"/>
-                    </svg>
-                  </span>
-                  <div class="mh-txt">
-                    <strong>Industry</strong>
-                    <span>Professionals</span>
-                  </div>
-                </div>
-                <div class="mh-item">
-                  <span class="mh-ic" aria-hidden="true">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/>
-                      <path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/>
-                      <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/>
-                      <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>
-                    </svg>
-                  </span>
-                  <div class="mh-txt">
-                    <strong>Real-World</strong>
-                    <span>Experience</span>
-                  </div>
-                </div>
-                <div class="mh-item">
-                  <span class="mh-ic" aria-hidden="true">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <polygon points="12 2 2 7 12 12 22 7 12 2"/>
-                      <polyline points="2 17 12 22 22 17"/>
-                      <polyline points="2 12 12 17 22 12"/>
-                    </svg>
-                  </span>
-                  <div class="mh-txt">
-                    <strong>Project-Driven</strong>
-                    <span>Learning</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="mentors-filter-bar">
-              <label for="mentorRole" class="mf-role-label">Filter by role</label>
-              <div class="mf-role-field ctl ic-filter">
-                <select id="mentorRole" class="choice-select" aria-controls="mentorsGrid">
-                  <option value="all">All Mentors (<?= $totalMentors ?>)</option>
-                  <?php foreach ($mentorRoleCounts as $roleLabel => $roleCount): ?>
-                    <option value="<?= $h(strtolower($roleLabel)) ?>"><?= $h($roleLabel) ?> (<?= $roleCount ?>)</option>
-                  <?php endforeach; ?>
-                </select>
-              </div>
-              <div class="mf-pills" role="group" aria-label="Filter mentors by role">
-                <button type="button" class="mf-pill is-active" data-mentor-filter="all" aria-pressed="true">
-                  All Mentors <span class="mf-cnt"><?= $totalMentors ?></span>
-                </button>
-                <?php foreach ($mentorRoleCounts as $roleLabel => $roleCount): ?>
-                  <button type="button" class="mf-pill" data-mentor-filter="<?= $h(strtolower($roleLabel)) ?>" aria-pressed="false">
-                    <?= $h($roleLabel) ?> <span class="mf-cnt"><?= $roleCount ?></span>
-                  </button>
-                <?php endforeach; ?>
-              </div>
-              <span class="mf-showing" role="status" aria-atomic="true">Showing <strong id="mentorVisibleCount"><?= $totalMentors ?></strong> of <?= $totalMentors ?> builders</span>
-            </div>
-          </div>
+      <!-- ===== MENTORS & TRAINERS: DYNAMIC DB PROFILES + ROLE FILTERS + FLOATING SUMMARY ===== -->
+      <section id="mentors">
+        <div class="sec-bg" aria-hidden="true">
+          <div class="sec-bg-dots"></div>
         </div>
-
-        <div class="mentors-grid" id="mentorsGrid">
-          <?php foreach ($teamMembers as $ti => $tm):
-            $tmSkills = array_values(array_filter(array_map('trim', explode(',', (string) ($tm['skills'] ?? '')))));
-            $tmPrimaryTrack = trim((string) explode(',', (string) ($tm['track'] ?? ''))[0]);
-            $tmRoleVal = trim((string) ($tm['role'] ?? 'Software Developer'));
+        <div class="wrap">
+            <?php
+            $mentorRoleCounts = [];
+            foreach ($teamMembers as $tmItem) {
+              $rLabel = trim((string) ($tmItem['role'] ?? 'Software Developer'));
+              if ($rLabel === '') {
+                $rLabel = 'Software Developer';
+              }
+              $mentorRoleCounts[$rLabel] = ($mentorRoleCounts[$rLabel] ?? 0) + 1;
+            }
+            $totalMentors = count($teamMembers);
             ?>
-            <article class="tm-card rv" tabindex="0" data-role="<?= $h(strtolower($tmRoleVal === '' ? 'Software Developer' : $tmRoleVal)) ?>" style="--d:<?= ($ti % 4) * 0.06 ?>s">
-              <div class="tm-photo-wrap">
-                <img class="tm-photo" src="<?= $h($tm['image']) ?>" alt="<?= $h($tm['name']) ?> &mdash; <?= $h($tm['role']) ?>" loading="lazy" decoding="async">
-                <span class="tm-scrim" aria-hidden="true"></span>
+          <div class="px-layer">
+            <div class="mentors-head rv">
+              <span class="mentors-top-pill">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                </svg>
+                Our Mentors &amp; Trainers
+              </span>
 
-                <div class="tm-badges">
-                  <span class="tm-exp"><i aria-hidden="true"></i><?= $h($tm['experience']) ?></span>
-                  <?php if ($tmPrimaryTrack !== ''): ?>
-                    <span class="tm-track"><?= $h($tmPrimaryTrack) ?></span>
-                  <?php endif; ?>
+              <div class="mentors-hero-row">
+                <div class="mentors-hero-copy">
+                  <h2>
+                    Learn Directly from
+                    <span class="serif-word mentors-accent">
+                      Real Builders
+                      <svg class="mentors-swoosh" viewBox="0 0 220 14" fill="none" preserveAspectRatio="none"
+                        aria-hidden="true">
+                        <path d="M3 11.5C68 3 150 2 217 9.5" stroke="currentColor" stroke-width="3.2"
+                          stroke-linecap="round" />
+                      </svg>
+                    </span>
+                  </h2>
+                  <p class="lead">Get guided by industry experts who build, deploy, and scale real-world solutions. Learn
+                    from their practical experience, not just theory.</p>
                 </div>
 
-                <div class="tm-base">
-                  <h3><?= $h($tm['name']) ?></h3>
-                  <span class="tm-role"><?= $h($tm['role']) ?></span>
-                  <span class="tm-hint" aria-hidden="true">View expertise &rarr;</span>
-                </div>
-              </div>
-
-              <!-- Floating Summary Panel (reveals cleanly on hover / focus / tap) -->
-              <div class="tm-float-sheet" aria-label="<?= $h($tm['name']) ?> trainer details">
-                <div class="tm-sheet-top">
-                  <div>
-                    <span class="tm-sheet-track"><?= $h($tm['track']) ?></span>
-                    <h4><?= $h($tm['name']) ?></h4>
-                    <span class="tm-sheet-role"><?= $h($tm['role']) ?></span>
-                  </div>
-                  <span class="tm-sheet-exp"><?= $h($tm['experience']) ?></span>
-                </div>
-                <p class="tm-sheet-summary"><?= $h($tm['summary']) ?></p>
-                <?php if ($tmSkills !== []): ?>
-                  <div class="tm-sheet-skills-wrap">
-                    <span class="tm-sheet-label">Core Expertise</span>
-                    <div class="tm-sheet-skills">
-                      <?php foreach ($tmSkills as $sk): ?>
-                        <span><?= $h($sk) ?></span>
-                      <?php endforeach; ?>
+                <div class="mentors-highlights" aria-label="Training mentorship highlights">
+                  <div class="mh-item">
+                    <span class="mh-ic" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="16 18 22 12 16 6" />
+                        <polyline points="8 6 2 12 8 18" />
+                      </svg>
+                    </span>
+                    <div class="mh-txt">
+                      <strong>Industry</strong>
+                      <span>Professionals</span>
                     </div>
                   </div>
-                <?php endif; ?>
+                  <div class="mh-item">
+                    <span class="mh-ic" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path
+                          d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z" />
+                        <path
+                          d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z" />
+                        <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0" />
+                        <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5" />
+                      </svg>
+                    </span>
+                    <div class="mh-txt">
+                      <strong>Real-World</strong>
+                      <span>Experience</span>
+                    </div>
+                  </div>
+                  <div class="mh-item">
+                    <span class="mh-ic" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                        <polyline points="2 17 12 22 22 17" />
+                        <polyline points="2 12 12 17 22 12" />
+                      </svg>
+                    </span>
+                    <div class="mh-txt">
+                      <strong>Project-Driven</strong>
+                      <span>Learning</span>
+                    </div>
+                  </div>
+                </div>
               </div>
-            </article>
-          <?php endforeach; ?>
+
+              <div class="mentors-filter-bar">
+                <label for="mentorRole" class="mf-role-label">Filter by role</label>
+                <div class="mf-role-field ctl ic-filter">
+                  <select id="mentorRole" class="choice-select" aria-controls="mentorsGrid">
+                    <option value="all">All Mentors (<?= $totalMentors ?>)</option>
+                      <?php foreach ($mentorRoleCounts as $roleLabel => $roleCount): ?>
+                      <option value="<?= $h(strtolower($roleLabel)) ?>"><?= $h($roleLabel) ?> (<?= $roleCount ?>)</option>
+                      <?php endforeach; ?>
+                  </select>
+                </div>
+                <div class="mf-pills" role="group" aria-label="Filter mentors by role">
+                  <button type="button" class="mf-pill is-active" data-mentor-filter="all" aria-pressed="true">
+                    All Mentors <span class="mf-cnt"><?= $totalMentors ?></span>
+                  </button>
+                    <?php foreach ($mentorRoleCounts as $roleLabel => $roleCount): ?>
+                    <button type="button" class="mf-pill" data-mentor-filter="<?= $h(strtolower($roleLabel)) ?>"
+                      aria-pressed="false">
+                        <?= $h($roleLabel) ?> <span class="mf-cnt"><?= $roleCount ?></span>
+                    </button>
+                    <?php endforeach; ?>
+                </div>
+                <span class="mf-showing" role="status" aria-atomic="true">Showing <strong
+                    id="mentorVisibleCount"><?= $totalMentors ?></strong> of <?= $totalMentors ?> builders</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="mentors-grid" id="mentorsGrid">
+              <?php foreach ($teamMembers as $ti => $tm):
+                $tmSkills = array_values(array_filter(array_map('trim', explode(',', (string) ($tm['skills'] ?? '')))));
+                $tmPrimaryTrack = trim((string) explode(',', (string) ($tm['track'] ?? ''))[0]);
+                $tmRoleVal = trim((string) ($tm['role'] ?? 'Software Developer'));
+                ?>
+              <article class="tm-card rv" tabindex="0"
+                data-role="<?= $h(strtolower($tmRoleVal === '' ? 'Software Developer' : $tmRoleVal)) ?>"
+                style="--d:<?= ($ti % 4) * 0.06 ?>s">
+                <div class="tm-photo-wrap">
+                  <img class="tm-photo" src="<?= $h($tm['image']) ?>"
+                    alt="<?= $h($tm['name']) ?> &mdash; <?= $h($tm['role']) ?>" loading="lazy" decoding="async">
+                  <span class="tm-scrim" aria-hidden="true"></span>
+
+                  <div class="tm-badges">
+                    <span class="tm-exp"><i aria-hidden="true"></i><?= $h($tm['experience']) ?></span>
+                      <?php if ($tmPrimaryTrack !== ''): ?>
+                      <span class="tm-track"><?= $h($tmPrimaryTrack) ?></span>
+                      <?php endif; ?>
+                  </div>
+
+                  <div class="tm-base">
+                    <h3><?= $h($tm['name']) ?></h3>
+                    <span class="tm-role"><?= $h($tm['role']) ?></span>
+                    <span class="tm-hint" aria-hidden="true">View expertise &rarr;</span>
+                  </div>
+                </div>
+
+                <!-- Floating Summary Panel (reveals cleanly on hover / focus / tap) -->
+                <div class="tm-float-sheet" aria-label="<?= $h($tm['name']) ?> trainer details">
+                  <div class="tm-sheet-top">
+                    <div>
+                      <span class="tm-sheet-track"><?= $h($tm['track']) ?></span>
+                      <h4><?= $h($tm['name']) ?></h4>
+                      <span class="tm-sheet-role"><?= $h($tm['role']) ?></span>
+                    </div>
+                    <span class="tm-sheet-exp"><?= $h($tm['experience']) ?></span>
+                  </div>
+                  <p class="tm-sheet-summary"><?= $h($tm['summary']) ?></p>
+                    <?php if ($tmSkills !== []): ?>
+                    <div class="tm-sheet-skills-wrap">
+                      <span class="tm-sheet-label">Core Expertise</span>
+                      <div class="tm-sheet-skills">
+                          <?php foreach ($tmSkills as $sk): ?>
+                          <span><?= $h($sk) ?></span>
+                          <?php endforeach; ?>
+                      </div>
+                    </div>
+                    <?php endif; ?>
+                </div>
+              </article>
+              <?php endforeach; ?>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
     <?php endif; ?>
 
     <!-- ===== OUR PARTNERS (PRESERVED COMPONENT · UPDATED SKY/OCEAN/CORAL BACKGROUND & SIZE) ===== -->
@@ -905,19 +1002,19 @@ $featIcons = [
             <div class="pwrap rv" style="--d:<?= $i ? '.15s' : '0s' ?>">
               <?php if (!empty($p[4])): ?>
                 <a class="pc" href="<?= $h($p[4]) ?>" aria-label="<?= $h($p[0]) ?> website">
-              <?php else: ?>
-                <article class="pc">
-              <?php endif; ?>
-                <?php if (!empty($p[3])): ?>
-                  <div class="ring partner-logo" aria-label="<?= $h($p[0]) ?> logo"><img src="<?= $h($p[3]) ?>"
-                      alt="<?= $h($p[0]) ?> logo"></div>
-                <?php else: ?>
-                  <div class="ring" aria-hidden="true"><?= $h($p[1]) ?></div>
-                <?php endif; ?>
-                <h4><?= $h($p[0]) ?></h4>
-                <div class="pline"></div>
-                <p><?= $h($p[2]) ?></p>
-              <?= !empty($p[4]) ? '</a>' : '</article>' ?>
+                  <?php else: ?>
+                  <article class="pc">
+                      <?php endif; ?>
+                    <?php if (!empty($p[3])): ?>
+                    <div class="ring partner-logo" aria-label="<?= $h($p[0]) ?> logo"><img src="<?= $h($p[3]) ?>"
+                        alt="<?= $h($p[0]) ?> logo"></div>
+                    <?php else: ?>
+                    <div class="ring" aria-hidden="true"><?= $h($p[1]) ?></div>
+                    <?php endif; ?>
+                  <h4><?= $h($p[0]) ?></h4>
+                  <div class="pline"></div>
+                  <p><?= $h($p[2]) ?></p>
+                      <?= !empty($p[4]) ? '</a>' : '</article>' ?>
             </div>
           <?php endforeach; ?>
         </div>
@@ -927,7 +1024,7 @@ $featIcons = [
             <?php foreach ([0, 1] as $pass):
               foreach ($benefits as $b): ?>
                 <li<?= $pass ? ' aria-hidden="true"' : '' ?>><?= $h($b) ?></li>
-                    <?php endforeach; endforeach; ?>
+                <?php endforeach; endforeach; ?>
           </ul>
         </div>
       </div>
@@ -1059,7 +1156,7 @@ $featIcons = [
         <div class="enroll-box">
           <div class="px-layer">
             <div class="enroll-info rv">
-              <span class="tag">05 &middot; Admissions &amp; Enroll</span>
+              <span class="tag">05 &middot; Enroll Now</span>
               <h2>Enroll <span class="serif-word">today</span></h2>
               <p class="lead"><strong>Your Future Starts with WeNext. From Classroom Learning to Career
                   Success.</strong></p>
@@ -1104,7 +1201,7 @@ $featIcons = [
               <div class="student-pass" id="studentPass" hidden>
                 <div class="pass-badge">Enrollment Confirmed</div>
                 <h4>Welcome to WeNext!</h4>
-                <p>Your application has been registered. Our admissions team will reach out shortly.</p>
+                <p>Your enrollment has been registered. Our training team will reach out shortly.</p>
                 <div class="pass-id-box">
                   <small>Your Student ID</small>
                   <strong id="passCode">WKT-<?= date('Y') ?>-0001</strong>
@@ -1139,7 +1236,7 @@ $featIcons = [
                     <label for="qualification">Qualification <span class="req">*</span></label>
                     <div class="ctl ic-cap">
                       <select class="choice-select" id="qualification" name="qualification" required>
-                        <option value="">Select</option>
+                        <option value="" selected disabled hidden>Select</option>
                         <?php foreach ($cfg['qualifications'] as $q): ?>
                           <option value="<?= $h($q) ?>"><?= $h($q) ?></option>
                         <?php endforeach; ?>
@@ -1150,7 +1247,7 @@ $featIcons = [
                     <label for="current_course">Current status <span class="req">*</span></label>
                     <div class="ctl ic-work">
                       <select class="choice-select" id="current_course" name="current_course" required>
-                        <option value="">Select</option>
+                        <option value="" selected disabled hidden>Select</option>
                         <?php foreach ($cfg['statuses'] as $s): ?>
                           <option value="<?= $h($s) ?>"><?= $h($s) ?></option>
                         <?php endforeach; ?>
@@ -1161,36 +1258,49 @@ $featIcons = [
 
                 <div class="row2">
                   <div>
+                    <label for="college">College / Institute <span class="req">*</span></label>
+                    <div class="ctl ic-cap">
+                      <input id="college" type="text" name="college" placeholder="Your college or institute name"
+                        autocomplete="organization" maxlength="120" required>
+                    </div>
+                  </div>
+                  <div>
                     <label for="student_location">Location <span class="req">*</span></label>
                     <div class="ctl ic-pin">
                       <input id="student_location" type="text" name="student_location" placeholder="City / location"
                         autocomplete="address-level2" maxlength="100" required>
                     </div>
                   </div>
-                  <div>
-                    <label for="course_pick">Interested course</label>
-                    <div class="ctl ic-book">
-                      <select class="choice-select" id="course_pick" name="course">
-                        <option value="">Not sure yet</option>
-                        <?php foreach ($enrollCourseOptions as $option): ?>
-                          <option value="<?= $h($option) ?>" <?= $preselectedCourse === $option ? ' selected' : '' ?>>
-                          
-                              <?= $h($option) ?></option>
-                        <?php endforeach; ?>
-                      </select>
-                    </div>
+                </div>
+
+                <div>
+                  <label for="course_pick">Interested course</label>
+                  <div class="ctl ic-book">
+                    <select class="choice-select" id="course_pick" name="course">
+                      <option value="" <?= $preselectedCourse === '' ? ' selected' : '' ?> disabled hidden>Select course
+                      </option>
+                      <option value="">Not sure yet</option>
+                      <?php foreach ($enrollCourseOptions as $option): ?>
+                        <option value="<?= $h($option) ?>" <?= $preselectedCourse === $option ? ' selected' : '' ?>>
+                          <?= $h($option) ?>
+                        </option>
+                      <?php endforeach; ?>
+                    </select>
                   </div>
                 </div>
 
                 <?php $isWebSelected = stripos($preselectedCourse, 'web') !== false; ?>
-                <div id="webStackGroup"<?= $isWebSelected ? '' : ' hidden' ?>>
-                  <label for="web_stack">Preferred Web Development Stack (PHP or MERN) <span class="req">*</span></label>
+                <div id="webStackGroup" <?= $isWebSelected ? '' : ' hidden' ?>>
+                  <label for="web_stack">Preferred Web Development Stack (PHP or MERN) <span
+                      class="req">*</span></label>
                   <div class="ctl ic-book">
-                    <select class="choice-select" id="web_stack" name="web_stack"<?= $isWebSelected ? ' required' : ' disabled' ?>>
-                      <option value="">Choose PHP &amp; MySQL or MERN Stack</option>
-                      <option value="PHP &amp; MySQL"<?= $preselectedStackNormalized === 'PHP & MySQL' ? ' selected' : '' ?>>PHP &amp; MySQL (Apache, PHP, MySQL &amp; CRUD)</option>
-                      <option value="MERN Stack"<?= $preselectedStackNormalized === 'MERN Stack' ? ' selected' : '' ?>>MERN Stack (MongoDB, Express.js, React.js, Node.js)</option>
-                      <option value="Need counseling (PHP or MERN)"<?= $preselectedStackNormalized === 'Need counseling (PHP or MERN)' ? ' selected' : '' ?>>Not sure yet &mdash; Help me choose (PHP vs MERN)</option>
+                    <select class="choice-select" id="web_stack" name="web_stack" <?= $isWebSelected ? ' required' : ' disabled' ?>>
+                      <option value="" <?= $preselectedStackNormalized === '' ? ' selected' : '' ?> disabled hidden>Choose
+                        PHP &amp; MySQL or MERN Stack</option>
+                      <option value="PHP &amp; MySQL" <?= $preselectedStackNormalized === 'PHP & MySQL' ? ' selected' : '' ?>>PHP &amp; MySQL (Apache, PHP, MySQL &amp; CRUD)</option>
+                      <option value="MERN Stack" <?= $preselectedStackNormalized === 'MERN Stack' ? ' selected' : '' ?>>
+                        MERN Stack (MongoDB, Express.js, React.js, Node.js)</option>
+                      <option value="Need counseling (PHP or MERN)" <?= $preselectedStackNormalized === 'Need counseling (PHP or MERN)' ? ' selected' : '' ?>>Not sure yet &mdash; Help me choose (PHP vs MERN)</option>
                     </select>
                   </div>
                 </div>
@@ -1218,18 +1328,21 @@ $featIcons = [
                   <label for="plan_tier">Preferred training plan</label>
                   <div class="ctl ic-book">
                     <select class="choice-select" id="plan_tier" name="plan_tier">
-                      <option value="₹5,000 · Pro Production + LinkedIn &amp; Resume"<?= ($preselectedPlan === '' || $preselectedPlan === '5000') ? ' selected' : '' ?>>&#8377;5,000 &mdash; Pro Production, System Design, Prompt Eng. &amp; LinkedIn/Resume (Recommended)</option>
-                      <option value="₹3,000 · Foundation & Small Projects"<?= $preselectedPlan === '3000' ? ' selected' : '' ?>>&#8377;3,000 &mdash; Foundation Training &amp; Starter Projects</option>
-                      <option value="Need counseling on plan"<?= $preselectedPlan === 'counsel' ? ' selected' : '' ?>>Not sure yet &mdash; Help me decide</option>
+                      <option value="₹5,000 · Pro Production + LinkedIn &amp; Resume" <?= ($preselectedPlan === '' || $preselectedPlan === '5000') ? ' selected' : '' ?>>&#8377;5,000 &mdash; Pro Production, System
+                        Design, Prompt Eng. &amp; LinkedIn/Resume (Recommended)</option>
+                      <option value="₹3,000 · Foundation & Small Projects" <?= $preselectedPlan === '3000' ? ' selected' : '' ?>>&#8377;3,000 &mdash; Foundation Training &amp; Starter Projects</option>
+                      <option value="Need counseling on plan" <?= $preselectedPlan === 'counsel' ? ' selected' : '' ?>>Not
+                        sure yet &mdash; Help me decide</option>
                     </select>
                   </div>
                 </div>
 
                 <div>
-                  <label for="resume">Resume / CV <span class="label-note">(Optional &middot; PDF, DOC, DOCX)</span></label>
+                  <label for="resume">Resume / CV <span class="req">*</span> <span class="label-note">(PDF, DOC, DOCX &middot; Max 5 MB)</span></label>
                   <label class="ctl ctl-file ic-doc" for="resume">
-                    <input id="resume" type="file" name="resume" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
-                    <span class="file-name" id="resumeFileLabel">Upload PDF or Word resume (Optional &middot; Max 5 MB)</span>
+                    <input id="resume" type="file" name="resume"
+                      accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required>
+                    <span class="file-name" id="resumeFileLabel">Upload PDF or Word resume (Required &middot; Max 5 MB)</span>
                     <span class="file-badge">Browse</span>
                   </label>
                 </div>
@@ -1239,16 +1352,32 @@ $featIcons = [
                   <label for="consent"><input id="consent" type="checkbox" name="consent" value="1" required><span>I
                       agree to let WeNext contact me about courses.</span></label>
                 </div>
-                <button class="btn btn-coral submit" type="submit">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
-                  </svg>
-                  <span class="btn-label">Enroll Now</span>
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M5 12h14M13 6l6 6-6 6" />
-                  </svg>
-                </button>
-                <p class="fine">We only use your details to contact you about your course.</p>
+                <div class="enroll-actions">
+                  <button class="btn btn-ocean-outline submit" type="submit" id="enquireSubmitBtn" data-enroll-action="enquire">
+                    <span class="enroll-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" /></svg>
+                    </span>
+                    <span class="enroll-copy">
+                      <span class="btn-label" aria-live="polite">Enquire now</span>
+                      <small>Get a free callback</small>
+                    </span>
+                    <svg class="enroll-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+                  </button>
+                  <a class="btn btn-coral submit" href="book-seat" id="goBookSeatBtn">
+                    <span class="enroll-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <rect x="4" y="10" width="16" height="12" rx="2.5"/>
+                        <path class="enroll-shackle" d="M7 10V7a5 5 0 0 1 10 0v3"/>
+                        <path d="M12 15v2"/>
+                      </svg>
+                    </span>
+                    <span class="enroll-copy">
+                      <span class="btn-label">Book Seat</span>
+                      <small><?= $h(implode(' or ', $seatDeposits)) ?> deposit</small>
+                    </span>
+                    <svg class="enroll-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+                  </a>
+                </div>
               </form>
             </div>
           </div>
@@ -1270,7 +1399,7 @@ $featIcons = [
               <p class="lead">Questions about a course or ready to get started? Call, email, or copy our details in one
                 click.</p>
               <div class="contact-details">
-              <?php foreach ($contact['phones'] as $ph): ?>
+                  <?php foreach ($contact['phones'] as $ph): ?>
                   <div class="ccard">
                     <a class="ccard-main" href="tel:<?= $h($ph['tel']) ?>">
                       <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24">
@@ -1281,9 +1410,9 @@ $featIcons = [
                     </a>
                     <button type="button" class="copy-btn" data-copy="<?= $h($ph['label']) ?>"
                       aria-label="Copy <?= $h($ph['label']) ?>">Copy</button>
-                    </div>
+                  </div>
                 <?php endforeach; ?>
-              <?php if (!empty($contact['email'])): ?>
+                  <?php if (!empty($contact['email'])): ?>
                   <div class="ccard">
                     <a class="ccard-main" href="mailto:<?= $h($contact['email']) ?>">
                       <span class="icon icon-coral" aria-hidden="true"><svg viewBox="0 0 24 24">
@@ -1294,9 +1423,10 @@ $featIcons = [
                     </a>
                     <button type="button" class="copy-btn" data-copy="<?= $h($contact['email']) ?>"
                       aria-label="Copy <?= $h($contact['email']) ?>">Copy</button>
-                    </div>
+                  </div>
                 <?php endif; ?>
               </div>
+              <?php include __DIR__ . '/includes/social-links.php'; ?>
             </div>
           </div>
 
@@ -1387,50 +1517,64 @@ $featIcons = [
 
   <footer>
     <div class="wrap foot">
-      <div class="foot-top">
+      <div class="foot-grid">
         <div class="foot-brand">
-          <?php /*
-          <a class="logo" href="#home" aria-label="WeNext home">
-            <span class="logo-frame">
-              <span class="logo-mark-clip">
-                <img src="<?= $h($logoSrc) ?>" alt="<?= $h($cfg['logo_alt']) ?>" width="<?= (int) $cfg['logo_width'] ?>"
-                  height="<?= (int) $cfg['logo_height'] ?>">
-              </span>
-            </span>
-          </a>
-          */ ?>
           <?php include __DIR__ . '/includes/home-brand.php'; ?>
-          <p class="foot-note">Practical Full Stack, Graphic Design &amp; Office Automation training in Hazratganj,
-            Lucknow.</p>
+          <p class="foot-note">Practical Full Stack, Graphic Design &amp; Office Automation training in Hazratganj, Lucknow.</p>
+          <div class="foot-contact-meta">
+            <?php if (!empty($contact['phones'][0])): ?>
+              <a href="tel:<?= $h($contact['phones'][0]['tel']) ?>"><?= $h($contact['phones'][0]['label']) ?></a>
+            <?php endif; ?>
+            <?php if (!empty($contact['email'])): ?>
+              <a href="mailto:<?= $h($contact['email']) ?>"><?= $h($contact['email']) ?></a>
+            <?php endif; ?>
+            <span>Mon – Sat &middot; 10:00 AM – 6:30 PM</span>
+          </div>
+          <?php include __DIR__ . '/includes/social-links.php'; ?>
         </div>
-        <div class="foot-right">
-          <div class="foot-links" aria-label="Footer navigation">
-          <?php foreach ($cfg['footer_nav'] as $item): ?><a
-                  href="<?= $h($item[0]) ?>"><?= $h($item[1]) ?></a><?php endforeach; ?>
+
+        <div class="foot-col">
+          <h3 class="foot-heading">Explore</h3>
+          <div class="foot-links" role="navigation" aria-label="Footer navigation">
+            <?php foreach ($cfg['footer_nav'] as $item): ?>
+              <a href="<?= $h($item[0]) ?>"><?= $h($item[1]) ?></a>
+            <?php endforeach; ?>
+          </div>
+        </div>
+
+        <div class="foot-col foot-col-actions">
+          <h3 class="foot-heading">Portals &amp; Enrollment</h3>
+          <div class="foot-portal-links">
+            <a class="foot-portal-chip" href="student">Student Portal</a>
+            <a class="foot-portal-chip" href="https://risingayodhya.com/WENEXT1/">Exam Portal</a>
+            <a class="foot-portal-chip foot-portal-chip-primary" href="book-seat">Lock Seat / Enroll &rarr;</a>
           </div>
           <div class="foot-powered" aria-label="Powered by partners">
             <span class="foot-powered-label">Powered by</span>
             <div class="foot-partner-logos">
-            <?php foreach ($partners as $p): ?>
+              <?php foreach ($partners as $p): ?>
                 <a class="foot-partner-pill" href="#partners" title="<?= $h($p[0]) ?>">
-                <?php if (!empty($p[3])): ?>
+                  <?php if (!empty($p[3])): ?>
                     <span class="foot-partner-mark">
                       <img src="<?= $h($p[3]) ?>" alt="<?= $h($p[0]) ?> logo" loading="lazy">
                     </span>
-                <?php endif; ?>
+                  <?php endif; ?>
                   <span class="foot-partner-info">
                     <span class="foot-partner-name"><?= $h($p[0]) ?></span>
                     <span class="foot-partner-role"><?= $h($p[2]) ?></span>
                   </span>
                 </a>
-            <?php endforeach; ?>
+              <?php endforeach; ?>
             </div>
           </div>
         </div>
       </div>
+
       <div class="copy">
         <span>&copy; <?= date('Y') ?> WeNext &middot; A WeKnow Technologies Initiative.</span>
-        <span class="foot-loc">Hazratganj, Lucknow</span>
+        <div class="copy-right">
+          <a class="foot-loc" href="<?= $h($mapUrl) ?>" target="_blank" rel="noopener noreferrer">Hazratganj, Lucknow</a>
+        </div>
       </div>
     </div>
   </footer>
@@ -1458,15 +1602,14 @@ $featIcons = [
 
   <script id="wnCourseData"
     type="application/json"><?= json_encode($detailedCourseCategories, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?></script>
-  <script id="wnStudioScheduleData"
-    type="application/json"><?= json_encode(array_map(static fn($s): array => [
-      'title' => (string) ($s['day_title'] ?? 'Mon, Batch 2026'),
-      'badge' => (string) ($s['badge_text'] ?? 'Today'),
-      'e1'    => [(string) ($s['ev1_title'] ?? ''), (string) ($s['ev1_time'] ?? ''), (string) ($s['ev1_span'] ?? '1 / 4')],
-      'e2'    => [(string) ($s['ev2_title'] ?? ''), (string) ($s['ev2_time'] ?? ''), (string) ($s['ev2_span'] ?? '4 / 6')],
-      'e3'    => [(string) ($s['ev3_title'] ?? ''), (string) ($s['ev3_time'] ?? ''), (string) ($s['ev3_span'] ?? '3 / 5')],
-      'e4'    => [(string) ($s['ev4_title'] ?? ''), (string) ($s['ev4_time'] ?? ''), (string) ($s['ev4_span'] ?? '2 / 6')],
-    ], $studioSchedules), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?></script>
+  <script id="wnStudioScheduleData" type="application/json"><?= json_encode(array_map(static fn($s): array => [
+    'title' => (string) ($s['day_title'] ?? 'Mon, Batch 2026'),
+    'badge' => (string) ($s['badge_text'] ?? 'Today'),
+    'e1' => [(string) ($s['ev1_title'] ?? ''), (string) ($s['ev1_time'] ?? ''), (string) ($s['ev1_span'] ?? '1 / 4')],
+    'e2' => [(string) ($s['ev2_title'] ?? ''), (string) ($s['ev2_time'] ?? ''), (string) ($s['ev2_span'] ?? '4 / 6')],
+    'e3' => [(string) ($s['ev3_title'] ?? ''), (string) ($s['ev3_time'] ?? ''), (string) ($s['ev3_span'] ?? '3 / 5')],
+    'e4' => [(string) ($s['ev4_title'] ?? ''), (string) ($s['ev4_time'] ?? ''), (string) ($s['ev4_span'] ?? '2 / 6')],
+  ], $studioSchedules), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?></script>
   <script src="https://cdn.jsdelivr.net/npm/lenis@1/dist/lenis.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js" defer></script>

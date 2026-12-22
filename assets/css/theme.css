@@ -133,3 +133,17 @@
     --peach: var(--coral-soft);
     --peach2: var(--wheat);
 }
+
+/* Consistent press feedback on public enrolment and course actions. */
+@media (prefers-reduced-motion: no-preference) {
+    :is(.btn, .bs-diff-btn, .bs-pay-btn, .cd-enroll-btn, .cd-outline-btn, .ct-cta):not(:disabled):active {
+        transform: scale(.965);
+        transition-duration: 70ms;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    :is(.bs-diff-btn, .bs-pay-btn, .cd-enroll-btn, .cd-outline-btn, .ct-cta):is(:hover, :active) {
+        transform: none;
+        transition: none;
+    }
+}

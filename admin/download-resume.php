@@ -8,6 +8,7 @@ if (empty($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true
 }
 
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../includes/media-optimizer.php';
 
 $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
 if ($id <= 0) {
@@ -31,10 +32,22 @@ if (!$row || $relPath === '') {
     exit('Resume not found.');
 }
 
-$baseDir = realpath(__DIR__ . '/../private/resumes');
+$allowedRoots = array_filter([
+    realpath(__DIR__ . '/../assets/upload/student'),
+]);
 $targetFile = realpath(__DIR__ . '/../' . ltrim($relPath, '/\\'));
 
-if ($baseDir === false || $targetFile === false || strpos($targetFile, $baseDir . DIRECTORY_SEPARATOR) !== 0 || !is_file($targetFile)) {
+$isInsideAllowedRoot = false;
+if ($targetFile !== false && is_file($targetFile)) {
+    foreach ($allowedRoots as $root) {
+        if (strpos($targetFile, $root . DIRECTORY_SEPARATOR) === 0) {
+            $isInsideAllowedRoot = true;
+            break;
+        }
+    }
+}
+
+if (!$isInsideAllowedRoot) {
     http_response_code(404);
     exit('Resume file missing.');
 }
@@ -50,12 +63,19 @@ $mime = $mimeMap[$ext] ?? 'application/octet-stream';
 $safeCode = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($row['enrollment_code'] ?? 'WKT'));
 $safeName = preg_replace('/[^A-Za-z0-9_-]/', '_', (string) ($row['full_name'] ?? 'Student'));
 $downloadName = trim($safeCode . '_' . $safeName, '_') . '_Resume.' . ($ext ?: 'pdf');
+$isPreview = isset($_GET['preview']) && $_GET['preview'] === '1' && $ext === 'pdf';
+
+$content = readPossiblyCompressedFile($targetFile);
+if ($content === null) {
+    http_response_code(500);
+    exit('Could not read resume file.');
+}
 
 header('X-Content-Type-Options: nosniff');
 header('Content-Type: ' . $mime);
-header('Content-Disposition: attachment; filename="' . $downloadName . '"');
-header('Content-Length: ' . filesize($targetFile));
+header('Content-Disposition: ' . ($isPreview ? 'inline' : 'attachment') . '; filename="' . $downloadName . '"');
+header('Content-Length: ' . strlen($content));
 header('Cache-Control: private, no-store, max-age=0');
 
-readfile($targetFile);
+echo $content;
 exit;

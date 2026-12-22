@@ -1,0 +1,2 @@
+# Student resumes are served only to authenticated admins via admin/download-resume
+Require all denied

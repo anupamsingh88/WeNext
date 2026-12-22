@@ -48,17 +48,15 @@ if ($requestedSlug !== '' && isset($catalogPayload['_bySlug'][$requestedSlug])) 
 }
 
 $heroCourseTitle = $activeCourse['title'] ?? ($activeCoursesList[0]['title'] ?? '');
-$enrollBaseHref  = 'home' . ($heroCourseTitle !== '' ? '?course=' . rawurlencode($heroCourseTitle) : '');
+$enrollBaseHref  = 'book-seat' . ($heroCourseTitle !== '' ? '?course=' . rawurlencode($heroCourseTitle) : '');
 $heroStackOptions = (!empty($activeCourse['stack_options']) && is_array($activeCourse['stack_options'])) ? $activeCourse['stack_options'] : [];
 $heroInitialStackKey = ($heroStackOptions !== [] && isset($heroStackOptions[$requestedStack])) ? $requestedStack : ($heroStackOptions !== [] ? 'php' : '');
 $heroStackParam = $heroInitialStackKey !== '' ? '&stack=' . rawurlencode($heroStackOptions[$heroInitialStackKey]['label']) : '';
 $heroImage       = $activeCourse['image'] ?? 'assets/image/course-dev.jpg';
-/*
-$logoVer         = @filemtime(__DIR__ . '/assets/image/wenextlogo.png') ?: 1;
-$logoSrc         = 'assets/image/wenextlogo.png?v=' . $logoVer;
-*/
-$logoSrc = $siteCfg['logo_src'];
-$faviconSrc      = 'assets/image/favicon.png?v=' . (@filemtime(__DIR__ . '/assets/image/favicon.png') ?: 1);
+$activeBrand     = loadBrandLogo($conn ?? null, $siteCfg);
+$logoSrc         = $activeBrand['logo_src'];
+$siteCfg['logo_alt'] = $activeBrand['logo_alt'];
+$faviconSrc      = 'assets/image/favicon.webp?v=' . (@filemtime(__DIR__ . '/assets/image/favicon.webp') ?: 1);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -69,9 +67,7 @@ $faviconSrc      = 'assets/image/favicon.png?v=' . (@filemtime(__DIR__ . '/asset
     <meta name="description" content="<?= $activeCourse ? $h($pageDesc) : 'Course not found.' ?>">
     <title><?= $activeCourse ? $h($pageTitle) . ' | WeNext Program' : 'Course not found | WeNext' ?></title>
     <link rel="icon" type="image/png" href="<?= $h($faviconSrc) ?>">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="assets/css/fonts.css?v=<?= @filemtime(__DIR__ . '/assets/css/fonts.css') ?: 1 ?>">
     <link rel="stylesheet" href="assets/css/theme.css?v=<?= @filemtime(__DIR__ . '/assets/css/theme.css') ?: 1 ?>">
     <link rel="stylesheet" href="assets/css/course-details.css?v=<?= @filemtime(__DIR__ . '/assets/css/course-details.css') ?: 1 ?>">
 </head>
@@ -83,9 +79,6 @@ $faviconSrc      = 'assets/image/favicon.png?v=' . (@filemtime(__DIR__ . '/asset
             <a class="cd-brand" href="home" aria-label="WeNext home">
                 <span class="cd-logo-frame">
                     <span class="cd-logo-clip">
-                        <?php /*
-                        <img src="<?= $h($logoSrc) ?>" alt="WeNext Tech Academy" width="2172" height="724">
-                        */ ?>
                         <img src="<?= $h($logoSrc) ?>" alt="<?= $h($siteCfg['logo_alt']) ?>" width="<?= (int) $siteCfg['logo_width'] ?>" height="<?= (int) $siteCfg['logo_height'] ?>">
                     </span>
                 </span>
@@ -200,7 +193,7 @@ $faviconSrc      = 'assets/image/favicon.png?v=' . (@filemtime(__DIR__ . '/asset
             <!-- ===== COURSE WORKSPACE: STACK CHOICE, TRACK COMPARISON & COLLAPSIBLE SYLLABUS ===== -->
             <div class="course-list">
                 <?php foreach ($activeCoursesList as $courseIndex => $course):
-                    $courseEnrollHref = 'home?course=' . rawurlencode((string) $course['title']);
+                    $courseEnrollHref = 'book-seat?course=' . rawurlencode((string) $course['title']);
                     $stackOptions     = (!empty($course['stack_options']) && is_array($course['stack_options'])) ? $course['stack_options'] : [];
                     $activeStackKey   = $stackOptions !== [] ? (isset($stackOptions[$requestedStack]) ? $requestedStack : 'php') : '';
                     $activeStack      = $activeStackKey !== '' ? $stackOptions[$activeStackKey] : null;
@@ -517,14 +510,14 @@ $faviconSrc      = 'assets/image/favicon.png?v=' . (@filemtime(__DIR__ . '/asset
             var stackLabel = stackData[currentStack].label || "";
             var stackQuery = stackLabel ? "&stack=" + encodeURIComponent(stackLabel) : "";
             document.querySelectorAll("[data-stack-enroll]").forEach(function (link) {
-              var base = link.getAttribute("data-base-href") || "home";
+              var base = link.getAttribute("data-base-href") || "book-seat";
               var pl = link.getAttribute("data-plan") || "5000";
-              link.href = base + stackQuery + "&plan=" + encodeURIComponent(pl) + "#enroll";
+              link.href = base + stackQuery + "&plan=" + encodeURIComponent(pl);
             });
             if (footCta) {
-              var fBase = footCta.getAttribute("data-base-href") || "home";
+              var fBase = footCta.getAttribute("data-base-href") || "book-seat";
               var fPlan = currentTrack === "basic" ? "3000" : "5000";
-              footCta.href = fBase + stackQuery + "&plan=" + fPlan + "#enroll";
+              footCta.href = fBase + stackQuery + "&plan=" + fPlan;
             }
           }
 
@@ -616,11 +609,11 @@ $faviconSrc      = 'assets/image/favicon.png?v=' . (@filemtime(__DIR__ . '/asset
                 ? "&stack=" + encodeURIComponent(stackData[currentStack].label || "")
                 : "";
               if (currentTrack === "basic") {
-                footCta.href = baseHref + stackQuery + "&plan=3000#enroll";
-                footCta.textContent = "Apply for Foundation Track \u2192";
+                footCta.href = baseHref + stackQuery + "&plan=3000";
+                footCta.textContent = "Lock Seat for Foundation Track \u2192";
               } else {
-                footCta.href = baseHref + stackQuery + "&plan=5000#enroll";
-                footCta.textContent = "Apply for Pro Track \u2192";
+                footCta.href = baseHref + stackQuery + "&plan=5000";
+                footCta.textContent = "Lock Seat for Pro Track \u2192";
               }
             }
 
