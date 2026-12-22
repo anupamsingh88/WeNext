@@ -8,24 +8,15 @@ if (empty($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true
 }
 
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../includes/media-optimizer.php';
 ensureSiteContentSchema($conn);
 
 $pageFile = 'site-content';
-/*
-$logo     = '../assets/image/wenextlogo.png?v=' . (@filemtime(__DIR__ . '/../assets/image/wenextlogo.png') ?: 1);
-*/
+$activeNav = 'site-content';
 $brandConfig = require __DIR__ . '/../config.php';
-$logo = '../' . $brandConfig['logo_src'];
-
-$navLinks = [
-    'dashboard'       => 'Dashboard',
-    'enrollments' => 'Enrolled Students',
-    'courses'     => 'Courses',
-    'team'        => 'Team & Mentors',
-    'site-content' => 'Site Content',
-    '../home'    => 'Live Site',
-    'logout'      => 'Logout',
-];
+$activeBrand = loadBrandLogo($conn ?? null, $brandConfig);
+$logo = '../' . $activeBrand['logo_src'];
+$brandConfig['logo_alt'] = $activeBrand['logo_alt'];
 
 $h = static fn($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
 
@@ -53,8 +44,8 @@ function linesToArray(string $raw): array
 function getAvailableSiteImages(): array
 {
     $dirs = [
-        __DIR__ . '/../assets/image'         => 'assets/image/',
-        __DIR__ . '/../assets/image/courses' => 'assets/image/courses/',
+        __DIR__ . '/../assets/image'                => 'assets/image/',
+        __DIR__ . '/../assets/upload/admin/courses' => 'assets/upload/admin/courses/',
     ];
     $allowed = ['jpg', 'jpeg', 'png', 'webp'];
     $found = [];
@@ -104,17 +95,102 @@ function handleStudioBgUpload(array &$errors): ?string
         $errors[] = 'Only valid JPG, PNG, or WEBP images are allowed.';
         return null;
     }
-    $dir = __DIR__ . '/../assets/image/courses';
+    $dir = __DIR__ . '/../assets/upload/admin/courses';
     if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
         $errors[] = 'Could not create upload folder.';
         return null;
     }
-    $name = 'studio-' . substr(bin2hex(random_bytes(4)), 0, 8) . '.' . $ext;
-    if (!move_uploaded_file($tmpName, $dir . '/' . $name)) {
-        $errors[] = 'Could not save uploaded studio image.';
+    $baseName = 'studio-' . substr(bin2hex(random_bytes(4)), 0, 8);
+    return optimizeAndSaveImageUpload(
+        $tmpName,
+        $origName,
+        $dir,
+        'assets/upload/admin/courses',
+        $baseName,
+        $errors,
+        1600,
+        82
+    );
+}
+
+function handleBrandLogoUpload(array &$errors): ?string
+{
+    if (empty($_FILES['brand_logo_file']) || !is_array($_FILES['brand_logo_file'])) {
         return null;
     }
-    return 'assets/image/courses/' . $name;
+    $errCode = (int) ($_FILES['brand_logo_file']['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($errCode === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+    if ($errCode !== UPLOAD_ERR_OK) {
+        $errors[] = 'Logo upload failed.';
+        return null;
+    }
+    $tmpName  = (string) ($_FILES['brand_logo_file']['tmp_name'] ?? '');
+    $origName = (string) ($_FILES['brand_logo_file']['name'] ?? '');
+    $size     = (int) ($_FILES['brand_logo_file']['size'] ?? 0);
+    if ($size <= 0 || $size > 2 * 1024 * 1024) {
+        $errors[] = 'Logo file must be under 2 MB.';
+        return null;
+    }
+    $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+    $allowed = ['png', 'jpg', 'jpeg', 'webp', 'svg'];
+    if (!in_array($ext, $allowed, true)) {
+        $errors[] = 'Logo must be PNG, JPG, WEBP, or SVG.';
+        return null;
+    }
+    if ($ext !== 'svg' && @getimagesize($tmpName) === false) {
+        $errors[] = 'Uploaded logo is not a valid image file.';
+        return null;
+    }
+    $dir = __DIR__ . '/../assets/upload/admin/logo';
+    if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
+        $errors[] = 'Could not create logo upload folder.';
+        return null;
+    }
+    $baseName = 'logo-' . substr(bin2hex(random_bytes(4)), 0, 8);
+    return optimizeAndSaveImageUpload(
+        $tmpName,
+        $origName,
+        $dir,
+        'assets/upload/admin/logo',
+        $baseName,
+        $errors,
+        800,
+        88
+    );
+}
+
+function getAvailableLogoImages(): array
+{
+    $found = [];
+    $imgDir = __DIR__ . '/../assets/image';
+    if (is_dir($imgDir)) {
+        foreach (scandir($imgDir) ?: [] as $f) {
+            if ($f === '.' || $f === '..') {
+                continue;
+            }
+            if (stripos($f, 'logo') !== false || stripos($f, 'wenext') !== false) {
+                $ext = strtolower(pathinfo($f, PATHINFO_EXTENSION));
+                if (in_array($ext, ['png', 'jpg', 'jpeg', 'webp', 'svg'], true) && is_file($imgDir . '/' . $f)) {
+                    $found[] = 'assets/image/' . $f;
+                }
+            }
+        }
+    }
+    $upDir = __DIR__ . '/../assets/upload/admin/logo';
+    if (is_dir($upDir)) {
+        foreach (scandir($upDir) ?: [] as $f) {
+            if ($f === '.' || $f === '..') {
+                continue;
+            }
+            $ext = strtolower(pathinfo($f, PATHINFO_EXTENSION));
+            if (in_array($ext, ['png', 'jpg', 'jpeg', 'webp', 'svg'], true) && is_file($upDir . '/' . $f)) {
+                $found[] = 'assets/upload/admin/logo/' . $f;
+            }
+        }
+    }
+    return array_values(array_unique($found));
 }
 
 $csrfToken = $_SESSION['site_content_csrf'] ?? '';
@@ -143,7 +219,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors[] = 'Session expired. Please refresh and try again.';
     } elseif ($section === 'save_schedule_day') {
         $id        = (int) ($_POST['id'] ?? 0);
-        $dayTitle  = postStr('day_title', 'Mon, Batch 2026');
+        $dayTitle  = postStr('day_title', 'Mon, Batch 2027');
         $badgeText = postStr('badge_text', 'Today');
         $ev1t = postStr('ev1_title'); $ev1tm = postStr('ev1_time'); $ev1s = postStr('ev1_span', '1 / 4');
         $ev2t = postStr('ev2_title'); $ev2tm = postStr('ev2_time'); $ev2s = postStr('ev2_span', '4 / 6');
@@ -218,7 +294,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'm3_label'   => postStr('m3_label', 'Structured Roadmap'),
         ];
         $heroSim = [
-            'top_title'     => postStr('top_title', 'Batch 2026 Open'),
+            'top_title'     => postStr('top_title', 'Batch 2027 Open'),
             'top_sub'       => postStr('top_sub', 'Mentor-led Studio'),
             'bottom_title'  => postStr('bottom_title', 'Industry Certified'),
             'bottom_sub'    => postStr('bottom_sub', 'Portfolio Verified'),
@@ -279,6 +355,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header("Location: $pageFile?tab=studio");
             exit;
         }
+    } elseif ($section === 'save_logo') {
+        $logoPath = postStr('logo_path', $activeBrand['logo']);
+        $uploadedLogo = handleBrandLogoUpload($errors);
+        if ($uploadedLogo !== null) {
+            $logoPath = $uploadedLogo;
+        }
+        $logoAlt = postStr('logo_alt', $activeBrand['logo_alt']);
+        if ($logoPath === '' || !is_file(__DIR__ . '/../' . ltrim($logoPath, '/'))) {
+            $errors[] = 'Please upload a valid logo file or pick an existing logo.';
+        }
+        if ($errors === []) {
+            saveSiteSetting($conn, 'brand_logo', [
+                'logo_path' => ltrim($logoPath, '/'),
+                'logo_alt'  => $logoAlt !== '' ? $logoAlt : 'WeNext Tech Academy',
+            ]);
+            $_SESSION['site_content_notice'] = 'Website logo updated live!';
+            header("Location: $pageFile?tab=studio");
+            exit;
+        }
+    } elseif ($section === 'reset_logo') {
+        saveSiteSetting($conn, 'brand_logo', [
+            'logo_path' => '',
+            'logo_alt'  => (string) ($brandConfig['logo_alt'] ?? 'WeNext Tech Academy'),
+        ]);
+        $_SESSION['site_content_notice'] = 'Website logo reset to default.';
+        header("Location: $pageFile?tab=studio");
+        exit;
     }
 }
 
@@ -290,14 +393,15 @@ $studioBento     = $content['studio_bento'];
 $skillsTicker    = $content['skills_ticker'];
 $commitments     = $content['commitments'];
 $availableImages = getAvailableSiteImages();
+$availableLogos  = getAvailableLogoImages();
 
 $spanPresets = [
-    '1 / 4' => 'Early Block (10AM – 2PM)',
+    '1 / 4' => 'Morning Block (10AM – 2PM)',
     '1 / 3' => 'Morning Short (10AM – 12PM)',
     '2 / 5' => 'Mid Block (12PM – 4PM)',
-    '2 / 6' => 'Full Sprint (11AM – 5:30PM)',
+    '2 / 6' => 'Full Day (11AM – 5:30PM)',
     '3 / 5' => 'Afternoon (1PM – 3PM)',
-    '3 / 6' => 'Mid-to-Evening (1PM – 6PM)',
+    '3 / 6' => 'Afternoon-to-Evening (1PM – 6PM)',
     '4 / 6' => 'Evening (4PM – 6PM)',
 ];
 ?>
@@ -306,500 +410,430 @@ $spanPresets = [
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Site &amp; Studio Content | WeNext Admin</title>
-    <link rel="icon" type="image/png" href="../assets/image/favicon.png?v=<?= @filemtime(__DIR__ . '/../assets/image/favicon.png') ?: 1 ?>">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <title>Website Content | WeNext Admin</title>
+    <link rel="icon" type="image/webp" href="../assets/image/favicon.webp?v=<?= @filemtime(__DIR__ . '/../assets/image/favicon.webp') ?: 1 ?>">
+    <link rel="stylesheet" href="../assets/css/fonts.css">
     <link rel="stylesheet" href="../assets/css/theme.css">
+    <link rel="stylesheet" href="assets/admin-ui.css?v=<?= @filemtime(__DIR__ . '/assets/admin-ui.css') ?: 1 ?>">
     <style>
-        * { box-sizing: border-box; }
-        body {
-            min-height: 100vh;
-            margin: 0;
-            background: var(--bg);
-            color: var(--text);
-            font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-        }
-        a { color: inherit; text-decoration: none; }
-        button, input, select, textarea { font-family: inherit; }
-
-        .topbar {
-            background: rgba(255, 255, 255, 0.92);
-            border-bottom: 1px solid var(--line);
-            backdrop-filter: blur(12px);
-            position: sticky;
-            top: 0;
-            z-index: 60;
-        }
-        .topbar-inner {
-            max-width: 1280px;
-            margin: 0 auto;
-            padding: 12px 24px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 16px;
-            flex-wrap: wrap;
-        }
-        .brand { display: inline-flex; align-items: center; gap: 12px; }
-        .brand-logo { display: block; height: 48px; width: auto; }
-        .brand-pill {
-            font: 700 11px "JetBrains Mono", monospace;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            padding: 4px 10px;
-            border-radius: 999px;
-            background: var(--coral-soft);
-            color: var(--coral-text);
-            border: 1px solid rgba(179, 146, 111, 0.35);
-        }
-        .nav-links { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-        .nav-links a {
-            padding: 8px 13px;
-            border-radius: 10px;
-            font-size: 0.88rem;
-            font-weight: 700;
-            color: var(--muted);
-            transition: background 0.18s, color 0.18s;
-        }
-        .nav-links a:hover { background: #fff; color: var(--prussian); }
-        .nav-links a.is-active { background: var(--prussian); color: #fff; }
-
-        .shell { max-width: 1280px; margin: 0 auto; padding: 26px 24px 64px; display: grid; gap: 22px; }
-        .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-        .page-heading { margin: 0 0 4px; font-size: clamp(1.6rem, 3vw, 2.1rem); font-weight: 800; letter-spacing: -0.04em; color: var(--prussian); }
-        .page-subtitle { margin: 0; color: var(--muted); font-size: 0.95rem; }
-
-        .section-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
-        .section-tab {
-            padding: 10px 18px;
-            border-radius: 999px;
-            border: 1px solid var(--line);
-            background: #fff;
-            color: var(--prussian);
-            font-weight: 700;
-            font-size: 0.88rem;
-            transition: all 0.18s ease;
-        }
-        .section-tab:hover { border-color: var(--lion); background: var(--coral-soft); }
-        .section-tab.is-active { background: var(--prussian); border-color: var(--prussian); color: #fff; }
-
-        .panel {
-            background: var(--card);
-            border: 1px solid var(--line);
-            border-radius: 22px;
-            box-shadow: 0 10px 26px -18px rgba(3, 42, 66, 0.2);
-            overflow: hidden;
-        }
-        .panel-head {
-            padding: 18px 24px;
-            border-bottom: 1px solid var(--line);
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 12px;
-            background: #fff;
-        }
-        .panel-head h2 { margin: 0; font-size: 1.18rem; font-weight: 800; color: var(--prussian); }
-        .panel-body { padding: 22px 24px; display: grid; gap: 18px; }
-
-        .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
-        .form-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-        .field { display: flex; flex-direction: column; gap: 6px; }
-        .field-full { grid-column: 1 / -1; }
-        .field label { font-size: 0.74rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-        .field input[type="text"], .field input[type="number"], .field select, .field textarea {
-            width: 100%;
-            padding: 10px 12px;
-            border-radius: 10px;
-            border: 1px solid var(--line);
-            background: #fff;
-            color: var(--prussian);
-            font-size: 0.9rem;
-            font-weight: 600;
-        }
-        .field textarea { min-height: 108px; resize: vertical; }
-        .field input:focus, .field select:focus, .field textarea:focus {
-            outline: none;
-            border-color: var(--lion);
-            box-shadow: 0 0 0 3px var(--focus-ring);
-        }
-
         .slot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-        .slot-card { padding: 14px; border-radius: 14px; background: #fff; border: 1px solid var(--line); display: grid; gap: 10px; }
-        .slot-card h4 { margin: 0; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--lion-text); }
-
-        .btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            padding: 10px 16px;
-            border-radius: 11px;
-            border: 1px solid var(--line);
-            background: #fff;
-            color: var(--prussian);
-            font-weight: 700;
-            font-size: 0.88rem;
-            cursor: pointer;
-            transition: all 0.18s;
+        .slot-card { padding: 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
+        .slot-card h4 { margin: 0; font-size: 14px; }
+        .section-tabs { border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+        @container workspace (width < 560px) {
+            .section-tabs { padding-inline: 10px; }
+            .slot-card { padding: 12px; }
         }
-        .btn:hover { border-color: var(--lion); background: var(--coral-soft); transform: translateY(-1px); }
-        .btn-primary { background: var(--prussian); border-color: var(--prussian); color: #fff; }
-        .btn-primary:hover { background: var(--prussian-mid); border-color: var(--prussian-mid); color: #fff; }
-        .btn-danger { border-color: #E7B3A9; background: #FFF4F2; color: #A63423; }
-        .btn-danger:hover { background: #FDE5E0; }
-
-        .img-studio { display: grid; grid-template-columns: 220px 1fr; gap: 16px; padding: 14px; border-radius: 14px; background: #fff; border: 1px solid var(--line); }
-        .img-preview-box { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); aspect-ratio: 16 / 10; background: var(--beige); }
-        .img-preview-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
-        .preset-gallery { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-        .preset-thumb { width: 64px; height: 44px; padding: 0; border-radius: 8px; border: 2px solid var(--line); overflow: hidden; cursor: pointer; background: #fff; }
-        .preset-thumb.is-picked { border-color: var(--prussian); box-shadow: 0 0 0 3px var(--focus-ring); }
-        .preset-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-
-        .notice, .error-box { padding: 13px 16px; border-radius: 12px; font-weight: 700; }
-        .notice { border: 1px solid #B7E4C7; background: #EAF9EF; color: #166534; }
-        .error-box { border: 1px solid #F2B1A1; background: #FFF0EC; color: #9A3D2B; }
-
-        @media (max-width: 820px) {
-            .form-grid, .form-grid-3, .slot-grid, .img-studio { grid-template-columns: 1fr; }
-        }
-        @media (max-width: 640px) {
-            .shell, .topbar-inner { padding-left: 16px; padding-right: 16px; }
-            .panel-body { padding: 16px; }
-        }
+        .day-summary-meta { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .preset-thumb.is-logo img { object-fit: contain; padding: 4px; background: #fff; }
+        @media (max-width: 820px) { .slot-grid { grid-template-columns: 1fr; } }
     </style>
-    <link rel="stylesheet" href="assets/admin-responsive.css?v=<?= @filemtime(__DIR__ . '/assets/admin-responsive.css') ?: 1 ?>">
 </head>
 <body>
-    <header class="topbar">
-        <div class="topbar-inner">
-            <a class="brand" href="dashboard">
-                <?php /*
-                <img class="brand-logo" src="<?= $h($logo) ?>" alt="WeNext" width="649" height="218">
-                */ ?>
-                <img class="brand-logo" src="<?= $h($logo) ?>" alt="<?= $h($brandConfig['logo_alt']) ?>" width="<?= (int) $brandConfig['logo_width'] ?>" height="<?= (int) $brandConfig['logo_height'] ?>">
-                <span class="brand-pill">Site Content</span>
-            </a>
-            <nav class="nav-links" aria-label="Admin navigation">
-                <?php foreach ($navLinks as $file => $label): ?>
-                    <a href="<?= $h($file) ?>" class="<?= $file === $pageFile ? 'is-active' : '' ?>"><?= $h($label) ?></a>
+    <?php require __DIR__ . '/includes/sidebar.php'; ?>
+
+    <main class="adm-main">
+        <div class="adm-container">
+            <div class="page-head">
+                <div>
+                    <h1 class="page-heading">Website content</h1>
+                    <p class="page-subtitle">Update your weekly schedule, homepage headline, studio photos, and brand logo.</p>
+                </div>
+            </div>
+
+            <?php if ($notice !== ''): ?>
+                <div class="notice" role="status"><?= $h($notice) ?></div>
+            <?php endif; ?>
+            <?php if ($errors !== []): ?>
+                <div class="error-box" role="alert"><?= $h(implode(' ', $errors)) ?></div>
+            <?php endif; ?>
+
+            <nav class="section-tabs" aria-label="Website sections">
+                <?php foreach (['schedule' => 'Schedule', 'hero' => 'Homepage', 'studio' => 'Brand &amp; studio'] as $key => $label): ?>
+                    <a href="<?= $h($pageFile) ?>?tab=<?= $key ?>" class="section-tab" <?= $activeTab === $key ? 'aria-current="page"' : '' ?>><?= $label ?></a>
                 <?php endforeach; ?>
             </nav>
-        </div>
-    </header>
 
-    <main class="shell">
-        <div class="page-head">
-            <div>
-                <h1 class="page-heading">Dynamic Site &amp; Studio Content</h1>
-                <p class="page-subtitle">Control the Studio Schedule, Hero Simulator, Quotes, Skills Ribbon &amp; Studio Photos straight from the database.</p>
-            </div>
-            <a class="btn" href="dashboard">&larr; Dashboard</a>
-        </div>
-
-        <?php if ($notice !== ''): ?>
-            <div class="notice" role="status"><?= $h($notice) ?></div>
-        <?php endif; ?>
-        <?php if ($errors !== []): ?>
-            <div class="error-box" role="alert"><?= $h(implode(' ', $errors)) ?></div>
-        <?php endif; ?>
-
-        <div class="section-tabs" role="tablist">
-            <a href="<?= $h($pageFile) ?>?tab=schedule" class="section-tab <?= $activeTab === 'schedule' ? 'is-active' : '' ?>">1. Studio Schedule (Batch Calendar)</a>
-            <a href="<?= $h($pageFile) ?>?tab=hero" class="section-tab <?= $activeTab === 'hero' ? 'is-active' : '' ?>">2. Hero &amp; Live Simulator</a>
-            <a href="<?= $h($pageFile) ?>?tab=studio" class="section-tab <?= $activeTab === 'studio' ? 'is-active' : '' ?>">3. Studio Photo, Quotes &amp; Skills</a>
-        </div>
-
-        <?php if ($activeTab === 'schedule'): ?>
-            <?php foreach ($schedules as $idx => $day): ?>
+            <?php if ($activeTab === 'schedule'): ?>
                 <section class="panel">
                     <div class="panel-head">
-                        <h2><?= $h($day['day_title']) ?></h2>
-                        <?php if (!empty($day['id']) && count($schedules) > 1): ?>
-                            <form method="post" action="<?= $h($pageFile) ?>?tab=schedule" onsubmit="return confirm('Remove this schedule day?');">
-                                <input type="hidden" name="csrf_token" value="<?= $h($csrfToken) ?>">
-                                <input type="hidden" name="section" value="delete_schedule_day">
-                                <input type="hidden" name="id" value="<?= (int) $day['id'] ?>">
-                                <button type="submit" class="btn btn-danger">Remove Day</button>
-                            </form>
-                        <?php endif; ?>
+                        <div>
+                            <h2>Weekly schedule</h2>
+                            <p class="panel-desc">Select a day to edit its four class sessions.</p>
+                        </div>
+                        <span class="badge"><?= count($schedules) ?> days</span>
                     </div>
-                    <div class="panel-body">
-                        <form method="post" action="<?= $h($pageFile) ?>?tab=schedule">
-                            <input type="hidden" name="csrf_token" value="<?= $h($csrfToken) ?>">
-                            <input type="hidden" name="section" value="save_schedule_day">
-                            <input type="hidden" name="id" value="<?= (int) ($day['id'] ?? 0) ?>">
-                            <input type="hidden" name="sort_order" value="<?= (int) ($day['sort_order'] ?? $idx) ?>">
+                    <div class="panel-body" style="display: grid; gap: 12px;">
+                        <?php foreach ($schedules as $idx => $day): ?>
+                            <details class="adm-collapse" <?= $idx === 0 ? 'open' : '' ?>>
+                                <summary>
+                                    <span class="day-summary-meta">
+                                        <span><?= $h($day['day_title']) ?></span>
+                                        <span class="badge"><?= $h($day['badge_text'] ?? 'Today') ?></span>
+                                    </span>
+                                </summary>
+                                <div class="adm-collapse-body">
+                                    <form method="post" action="<?= $h($pageFile) ?>?tab=schedule">
+                                        <input type="hidden" name="csrf_token" value="<?= $h($csrfToken) ?>">
+                                        <input type="hidden" name="section" value="save_schedule_day">
+                                        <input type="hidden" name="id" value="<?= (int) ($day['id'] ?? 0) ?>">
+                                        <input type="hidden" name="sort_order" value="<?= (int) ($day['sort_order'] ?? $idx) ?>">
 
-                            <div class="form-grid" style="margin-bottom: 14px;">
+                                        <div class="form-grid" style="margin-bottom: 14px;">
+                                            <div class="field">
+                                                <label>Day Title</label>
+                                                <input type="text" name="day_title" required value="<?= $h($day['day_title']) ?>" placeholder="e.g. Mon, Batch 2027">
+                                            </div>
+                                            <div class="field">
+                                                <label>Status Label</label>
+                                                <input type="text" name="badge_text" required value="<?= $h($day['badge_text'] ?? 'Today') ?>" placeholder="e.g. Today">
+                                            </div>
+                                        </div>
+
+                                        <div class="slot-grid">
+                                            <?php for ($s = 1; $s <= 4; $s++):
+                                                $curSpan = (string) ($day["ev{$s}_span"] ?? '1 / 4');
+                                                ?>
+                                                <div class="slot-card">
+                                                    <h4>Session 0<?= $s ?></h4>
+                                                    <div class="field">
+                                                        <label>Session Name</label>
+                                                        <input type="text" name="ev<?= $s ?>_title" required value="<?= $h($day["ev{$s}_title"] ?? '') ?>">
+                                                    </div>
+                                                    <div class="field">
+                                                        <label>Time</label>
+                                                        <input type="text" name="ev<?= $s ?>_time" required value="<?= $h($day["ev{$s}_time"] ?? '') ?>">
+                                                    </div>
+                                                    <div class="field">
+                                                        <label>Time Slot Position</label>
+                                                        <select name="ev<?= $s ?>_span">
+                                                            <?php foreach ($spanPresets as $spVal => $spLbl): ?>
+                                                                <option value="<?= $h($spVal) ?>" <?= $curSpan === $spVal ? 'selected' : '' ?>><?= $h($spLbl) ?></option>
+                                                            <?php endforeach; ?>
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                            <?php endfor; ?>
+                                        </div>
+
+                                        <div class="form-actions">
+                                            <button type="submit" class="btn btn-primary">Save Day Schedule</button>
+                                            <?php if (!empty($day['id']) && count($schedules) > 1): ?>
+                                                <button type="submit"
+                                                        formaction="<?= $h($pageFile) ?>?tab=schedule"
+                                                        name="section"
+                                                        value="delete_schedule_day"
+                                                        class="btn btn-danger btn-sm"
+                                                        onclick="return confirm('Remove this schedule day?');">Remove Day</button>
+                                            <?php endif; ?>
+                                        </div>
+                                    </form>
+                                </div>
+                            </details>
+                        <?php endforeach; ?>
+
+                        <!-- Add New Schedule Day (Collapsed by default) -->
+                        <details class="adm-collapse">
+                            <summary>+ Add Another Schedule Day</summary>
+                            <div class="adm-collapse-body">
+                                <form method="post" action="<?= $h($pageFile) ?>?tab=schedule">
+                                    <input type="hidden" name="csrf_token" value="<?= $h($csrfToken) ?>">
+                                    <input type="hidden" name="section" value="save_schedule_day">
+                                    <input type="hidden" name="id" value="0">
+                                    <input type="hidden" name="sort_order" value="<?= count($schedules) ?>">
+
+                                    <div class="form-grid" style="margin-bottom: 14px;">
+                                        <div class="field">
+                                            <label>New Day Title</label>
+                                            <input type="text" name="day_title" placeholder="e.g. Sat, Hackathon" required>
+                                        </div>
+                                        <div class="field">
+                                            <label>Status Label</label>
+                                            <input type="text" name="badge_text" value="Weekend" required>
+                                        </div>
+                                    </div>
+
+                                    <div class="slot-grid">
+                                        <div class="slot-card">
+                                            <h4>Session 01</h4>
+                                            <div class="field"><label>Session Name</label><input type="text" name="ev1_title" value="Morning Coding Lab" required></div>
+                                            <div class="field"><label>Time</label><input type="text" name="ev1_time" value="10:00 AM – 12:30 PM" required></div>
+                                            <div class="field"><label>Time Slot Position</label><select name="ev1_span"><?php foreach ($spanPresets as $v => $l): ?><option value="<?= $h($v) ?>" <?= $v === '1 / 4' ? 'selected' : '' ?>><?= $h($l) ?></option><?php endforeach; ?></select></div>
+                                        </div>
+                                        <div class="slot-card">
+                                            <h4>Session 02</h4>
+                                            <div class="field"><label>Session Name</label><input type="text" name="ev2_title" value="1-on-1 Feedback" required></div>
+                                            <div class="field"><label>Time</label><input type="text" name="ev2_time" value="4:00 PM – 5:30 PM" required></div>
+                                            <div class="field"><label>Time Slot Position</label><select name="ev2_span"><?php foreach ($spanPresets as $v => $l): ?><option value="<?= $h($v) ?>" <?= $v === '4 / 6' ? 'selected' : '' ?>><?= $h($l) ?></option><?php endforeach; ?></select></div>
+                                        </div>
+                                        <div class="slot-card">
+                                            <h4>Session 03</h4>
+                                            <div class="field"><label>Session Name</label><input type="text" name="ev3_title" value="UI Design Workshop" required></div>
+                                            <div class="field"><label>Time</label><input type="text" name="ev3_time" value="1:00 PM – 2:30 PM" required></div>
+                                            <div class="field"><label>Time Slot Position</label><select name="ev3_span"><?php foreach ($spanPresets as $v => $l): ?><option value="<?= $h($v) ?>" <?= $v === '3 / 5' ? 'selected' : '' ?>><?= $h($l) ?></option><?php endforeach; ?></select></div>
+                                        </div>
+                                        <div class="slot-card">
+                                            <h4>Session 04</h4>
+                                            <div class="field"><label>Session Name</label><input type="text" name="ev4_title" value="Team Project Sprint" required></div>
+                                            <div class="field"><label>Time</label><input type="text" name="ev4_time" value="11:30 AM – 5:00 PM" required></div>
+                                            <div class="field"><label>Time Slot Position</label><select name="ev4_span"><?php foreach ($spanPresets as $v => $l): ?><option value="<?= $h($v) ?>" <?= $v === '2 / 6' ? 'selected' : '' ?>><?= $h($l) ?></option><?php endforeach; ?></select></div>
+                                        </div>
+                                    </div>
+
+                                    <div class="form-actions">
+                                        <button type="submit" class="btn btn-primary">Add Schedule Day</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </details>
+                    </div>
+                </section>
+
+            <?php elseif ($activeTab === 'hero'): ?>
+                <form method="post" action="<?= $h($pageFile) ?>?tab=hero" style="display: grid; gap: 20px;">
+                    <input type="hidden" name="csrf_token" value="<?= $h($csrfToken) ?>">
+                    <input type="hidden" name="section" value="save_hero">
+
+                    <section class="panel">
+                        <div class="panel-head">
+                            <div>
+                                <h2>Homepage headline &amp; highlights</h2>
+                                <p class="panel-desc">This is the first thing visitors see when they open your website.</p>
+                            </div>
+                        </div>
+                        <div class="panel-body" style="display: grid; gap: 16px;">
+                            <div class="form-grid">
                                 <div class="field">
-                                    <label>Day Title (e.g. Mon, Batch 2026)</label>
-                                    <input type="text" name="day_title" required value="<?= $h($day['day_title']) ?>">
+                                    <label>Top Tagline (above headline)</label>
+                                    <input type="text" name="eyebrow" value="<?= $h($heroCopy['eyebrow']) ?>">
                                 </div>
                                 <div class="field">
-                                    <label>Status Pill (e.g. Today)</label>
-                                    <input type="text" name="badge_text" required value="<?= $h($day['badge_text'] ?? 'Today') ?>">
+                                    <label>Main Headline</label>
+                                    <input type="text" name="heading" value="<?= $h($heroCopy['heading']) ?>">
+                                </div>
+                                <div class="field field-full">
+                                    <label>Rotating Phrases (1 per line)</label>
+                                    <textarea name="flip_words"><?= $h(implode(PHP_EOL, (array) ($heroCopy['flip_words'] ?? []))) ?></textarea>
+                                </div>
+                                <div class="field field-full">
+                                    <label>Short Intro Paragraph</label>
+                                    <textarea name="sub"><?= $h($heroCopy['sub']) ?></textarea>
                                 </div>
                             </div>
-
-                            <div class="slot-grid">
-                                <?php for ($s = 1; $s <= 4; $s++):
-                                    $curSpan = (string) ($day["ev{$s}_span"] ?? '1 / 4');
-                                    ?>
+                            <div class="form-grid-3">
+                                <?php for ($m = 1; $m <= 3; $m++): ?>
                                     <div class="slot-card">
-                                        <h4>Session Block 0<?= $s ?></h4>
-                                        <div class="field">
-                                            <label>Session Name</label>
-                                            <input type="text" name="ev<?= $s ?>_title" required value="<?= $h($day["ev{$s}_title"] ?? '') ?>">
-                                        </div>
-                                        <div class="field">
-                                            <label>Time Label</label>
-                                            <input type="text" name="ev<?= $s ?>_time" required value="<?= $h($day["ev{$s}_time"] ?? '') ?>">
-                                        </div>
-                                        <div class="field">
-                                            <label>Timeline Position</label>
-                                            <select name="ev<?= $s ?>_span">
-                                                <?php foreach ($spanPresets as $spVal => $spLbl): ?>
-                                                    <option value="<?= $h($spVal) ?>" <?= $curSpan === $spVal ? 'selected' : '' ?>><?= $h($spLbl) ?></option>
-                                                <?php endforeach; ?>
-                                            </select>
-                                        </div>
+                                        <h4>Highlight Number 0<?= $m ?></h4>
+                                        <div class="field"><label>Number</label><input type="text" name="m<?= $m ?>_val" value="<?= $h($heroCopy["m{$m}_val"]) ?>"></div>
+                                        <div class="field"><label>Unit (e.g. Months, %)</label><input type="text" name="m<?= $m ?>_suffix" value="<?= $h($heroCopy["m{$m}_suffix"]) ?>"></div>
+                                        <div class="field"><label>Label</label><input type="text" name="m<?= $m ?>_label" value="<?= $h($heroCopy["m{$m}_label"]) ?>"></div>
                                     </div>
                                 <?php endfor; ?>
                             </div>
 
-                            <div style="margin-top: 14px;">
-                                <button type="submit" class="btn btn-primary">Save Day Schedule</button>
-                            </div>
-                        </form>
-                    </div>
-                </section>
-            <?php endforeach; ?>
-
-            <!-- Add New Schedule Day -->
-            <section class="panel">
-                <div class="panel-head">
-                    <h2>+ Add Another Schedule Day</h2>
-                </div>
-                <div class="panel-body">
-                    <form method="post" action="<?= $h($pageFile) ?>?tab=schedule">
-                        <input type="hidden" name="csrf_token" value="<?= $h($csrfToken) ?>">
-                        <input type="hidden" name="section" value="save_schedule_day">
-                        <input type="hidden" name="id" value="0">
-                        <input type="hidden" name="sort_order" value="<?= count($schedules) ?>">
-
-                        <div class="form-grid" style="margin-bottom: 14px;">
-                            <div class="field">
-                                <label>New Day Title</label>
-                                <input type="text" name="day_title" placeholder="e.g. Sat, Hackathon" required>
-                            </div>
-                            <div class="field">
-                                <label>Status Pill</label>
-                                <input type="text" name="badge_text" value="Weekend" required>
-                            </div>
-                        </div>
-
-                        <div class="slot-grid">
-                            <div class="slot-card">
-                                <h4>Session Block 01</h4>
-                                <div class="field"><label>Session Name</label><input type="text" name="ev1_title" value="Morning Coding Lab" required></div>
-                                <div class="field"><label>Time Label</label><input type="text" name="ev1_time" value="10:00 AM – 12:30 PM" required></div>
-                                <div class="field"><label>Position</label><select name="ev1_span"><?php foreach ($spanPresets as $v => $l): ?><option value="<?= $h($v) ?>" <?= $v === '1 / 4' ? 'selected' : '' ?>><?= $h($l) ?></option><?php endforeach; ?></select></div>
-                            </div>
-                            <div class="slot-card">
-                                <h4>Session Block 02</h4>
-                                <div class="field"><label>Session Name</label><input type="text" name="ev2_title" value="1-on-1 Feedback" required></div>
-                                <div class="field"><label>Time Label</label><input type="text" name="ev2_time" value="4:00 PM – 5:30 PM" required></div>
-                                <div class="field"><label>Position</label><select name="ev2_span"><?php foreach ($spanPresets as $v => $l): ?><option value="<?= $h($v) ?>" <?= $v === '4 / 6' ? 'selected' : '' ?>><?= $h($l) ?></option><?php endforeach; ?></select></div>
-                            </div>
-                            <div class="slot-card">
-                                <h4>Session Block 03</h4>
-                                <div class="field"><label>Session Name</label><input type="text" name="ev3_title" value="UI Design Workshop" required></div>
-                                <div class="field"><label>Time Label</label><input type="text" name="ev3_time" value="1:00 PM – 2:30 PM" required></div>
-                                <div class="field"><label>Position</label><select name="ev3_span"><?php foreach ($spanPresets as $v => $l): ?><option value="<?= $h($v) ?>" <?= $v === '3 / 5' ? 'selected' : '' ?>><?= $h($l) ?></option><?php endforeach; ?></select></div>
-                            </div>
-                            <div class="slot-card">
-                                <h4>Session Block 04</h4>
-                                <div class="field"><label>Session Name</label><input type="text" name="ev4_title" value="Team Project Sprint" required></div>
-                                <div class="field"><label>Time Label</label><input type="text" name="ev4_time" value="11:30 AM – 5:00 PM" required></div>
-                                <div class="field"><label>Position</label><select name="ev4_span"><?php foreach ($spanPresets as $v => $l): ?><option value="<?= $h($v) ?>" <?= $v === '2 / 6' ? 'selected' : '' ?>><?= $h($l) ?></option><?php endforeach; ?></select></div>
-                            </div>
-                        </div>
-
-                        <div style="margin-top: 14px;">
-                            <button type="submit" class="btn btn-primary">Add Schedule Day</button>
-                        </div>
-                    </form>
-                </div>
-            </section>
-
-        <?php elseif ($activeTab === 'hero'): ?>
-            <form method="post" action="<?= $h($pageFile) ?>?tab=hero" style="display: grid; gap: 22px;">
-                <input type="hidden" name="csrf_token" value="<?= $h($csrfToken) ?>">
-                <input type="hidden" name="section" value="save_hero">
-
-                <section class="panel">
-                    <div class="panel-head"><h2>Hero Heading &amp; Highlights</h2></div>
-                    <div class="panel-body">
-                        <div class="form-grid">
-                            <div class="field">
-                                <label>Top Eyebrow Badge</label>
-                                <input type="text" name="eyebrow" value="<?= $h($heroCopy['eyebrow']) ?>">
-                            </div>
-                            <div class="field">
-                                <label>Main Headline</label>
-                                <input type="text" name="heading" value="<?= $h($heroCopy['heading']) ?>">
-                            </div>
-                            <div class="field field-full">
-                                <label>Rotating Flip Phrases (one per line)</label>
-                                <textarea name="flip_words"><?= $h(implode(PHP_EOL, (array) ($heroCopy['flip_words'] ?? []))) ?></textarea>
-                            </div>
-                            <div class="field field-full">
-                                <label>Hero Subheadline</label>
-                                <textarea name="sub"><?= $h($heroCopy['sub']) ?></textarea>
-                            </div>
-                        </div>
-                        <div class="form-grid-3">
-                            <?php for ($m = 1; $m <= 3; $m++): ?>
-                                <div class="slot-card">
-                                    <h4>Metric 0<?= $m ?></h4>
-                                    <div class="field"><label>Number</label><input type="text" name="m<?= $m ?>_val" value="<?= $h($heroCopy["m{$m}_val"]) ?>"></div>
-                                    <div class="field"><label>Suffix (e.g. Months, %)</label><input type="text" name="m<?= $m ?>_suffix" value="<?= $h($heroCopy["m{$m}_suffix"]) ?>"></div>
-                                    <div class="field"><label>Label</label><input type="text" name="m<?= $m ?>_label" value="<?= $h($heroCopy["m{$m}_label"]) ?>"></div>
+                            <details class="adm-collapse">
+                                <summary>Interactive Preview Card Labels (Optional / Advanced)</summary>
+                                <div class="adm-collapse-body" style="display: grid; gap: 14px;">
+                                    <p class="help">Only edit these if you want to change the text inside the animated laptop/code preview card on the homepage.</p>
+                                    <div class="form-grid">
+                                        <div class="field"><label>Top Floating Pill Title</label><input type="text" name="top_title" value="<?= $h($heroSim['top_title']) ?>"></div>
+                                        <div class="field"><label>Top Floating Pill Subtitle</label><input type="text" name="top_sub" value="<?= $h($heroSim['top_sub']) ?>"></div>
+                                        <div class="field"><label>Bottom Floating Pill Title</label><input type="text" name="bottom_title" value="<?= $h($heroSim['bottom_title']) ?>"></div>
+                                        <div class="field"><label>Bottom Floating Pill Subtitle</label><input type="text" name="bottom_sub" value="<?= $h($heroSim['bottom_sub']) ?>"></div>
+                                    </div>
+                                    <div class="form-grid-3">
+                                        <div class="field"><label>Tab 1 Label</label><input type="text" name="tab_code" value="<?= $h($heroSim['tab_code']) ?>"></div>
+                                        <div class="field"><label>Tab 2 Label</label><input type="text" name="tab_design" value="<?= $h($heroSim['tab_design']) ?>"></div>
+                                        <div class="field"><label>Tab 3 Label</label><input type="text" name="tab_office" value="<?= $h($heroSim['tab_office']) ?>"></div>
+                                    </div>
+                                    <div class="form-grid">
+                                        <div class="field"><label>Preview File Bar</label><input type="text" name="code_file" value="<?= $h($heroSim['code_file']) ?>"></div>
+                                        <div class="field"><label>Preview Status Pill</label><input type="text" name="code_badge" value="<?= $h($heroSim['code_badge']) ?>"></div>
+                                        <div class="field"><label>Mini Browser URL</label><input type="text" name="site_url" value="<?= $h($heroSim['site_url']) ?>"></div>
+                                        <div class="field"><label>Mini Browser Chip</label><input type="text" name="site_chip" value="<?= $h($heroSim['site_chip']) ?>"></div>
+                                        <div class="field"><label>Mini Browser Hero Title</label><input type="text" name="site_title" value="<?= $h($heroSim['site_title']) ?>"></div>
+                                        <div class="field"><label>Mini Browser Button</label><input type="text" name="site_btn" value="<?= $h($heroSim['site_btn']) ?>"></div>
+                                        <div class="field"><label>Mini Browser Projects Tag</label><input type="text" name="site_stat" value="<?= $h($heroSim['site_stat']) ?>"></div>
+                                        <div class="field"><label>Terminal Status Text</label><input type="text" name="terminal_text" value="<?= $h($heroSim['terminal_text']) ?>"></div>
+                                        <div class="field"><label>Design Artboard Title</label><input type="text" name="design_title" value="<?= $h($heroSim['design_title']) ?>"></div>
+                                        <div class="field"><label>Office Spreadsheet File</label><input type="text" name="office_file" value="<?= $h($heroSim['office_file']) ?>"></div>
+                                        <div class="field"><label>Simulator Footer Caption</label><input type="text" name="foot_caption" value="<?= $h($heroSim['foot_caption']) ?>"></div>
+                                        <div class="field"><label>Simulator Footer CTA</label><input type="text" name="foot_cta" value="<?= $h($heroSim['foot_cta']) ?>"></div>
+                                    </div>
+                                    <input type="hidden" name="design_file" value="<?= $h($heroSim['design_file']) ?>">
+                                    <input type="hidden" name="design_tag" value="<?= $h($heroSim['design_tag']) ?>">
                                 </div>
-                            <?php endfor; ?>
-                        </div>
-                    </div>
-                </section>
+                            </details>
 
-                <section class="panel">
-                    <div class="panel-head"><h2>Hero Studio Simulator Card</h2></div>
-                    <div class="panel-body">
-                        <div class="form-grid">
-                            <div class="field"><label>Top Floating Pill Title</label><input type="text" name="top_title" value="<?= $h($heroSim['top_title']) ?>"></div>
-                            <div class="field"><label>Top Floating Pill Subtitle</label><input type="text" name="top_sub" value="<?= $h($heroSim['top_sub']) ?>"></div>
-                            <div class="field"><label>Bottom Floating Pill Title</label><input type="text" name="bottom_title" value="<?= $h($heroSim['bottom_title']) ?>"></div>
-                            <div class="field"><label>Bottom Floating Pill Subtitle</label><input type="text" name="bottom_sub" value="<?= $h($heroSim['bottom_sub']) ?>"></div>
+                            <div>
+                                <button type="submit" class="btn btn-primary">Save Homepage Hero</button>
+                            </div>
                         </div>
-                        <div class="form-grid-3">
-                            <div class="field"><label>Tab 1 Label</label><input type="text" name="tab_code" value="<?= $h($heroSim['tab_code']) ?>"></div>
-                            <div class="field"><label>Tab 2 Label</label><input type="text" name="tab_design" value="<?= $h($heroSim['tab_design']) ?>"></div>
-                            <div class="field"><label>Tab 3 Label</label><input type="text" name="tab_office" value="<?= $h($heroSim['tab_office']) ?>"></div>
-                        </div>
-                        <div class="form-grid">
-                            <div class="field"><label>Preview File Bar</label><input type="text" name="code_file" value="<?= $h($heroSim['code_file']) ?>"></div>
-                            <div class="field"><label>Preview Status Pill</label><input type="text" name="code_badge" value="<?= $h($heroSim['code_badge']) ?>"></div>
-                            <div class="field"><label>Mini Browser URL</label><input type="text" name="site_url" value="<?= $h($heroSim['site_url']) ?>"></div>
-                            <div class="field"><label>Mini Browser Chip</label><input type="text" name="site_chip" value="<?= $h($heroSim['site_chip']) ?>"></div>
-                            <div class="field"><label>Mini Browser Hero Title</label><input type="text" name="site_title" value="<?= $h($heroSim['site_title']) ?>"></div>
-                            <div class="field"><label>Mini Browser Button</label><input type="text" name="site_btn" value="<?= $h($heroSim['site_btn']) ?>"></div>
-                            <div class="field"><label>Mini Browser Projects Tag</label><input type="text" name="site_stat" value="<?= $h($heroSim['site_stat']) ?>"></div>
-                            <div class="field"><label>Terminal Status Text</label><input type="text" name="terminal_text" value="<?= $h($heroSim['terminal_text']) ?>"></div>
-                            <div class="field"><label>Design Artboard Title</label><input type="text" name="design_title" value="<?= $h($heroSim['design_title']) ?>"></div>
-                            <div class="field"><label>Office Spreadsheet File</label><input type="text" name="office_file" value="<?= $h($heroSim['office_file']) ?>"></div>
-                            <div class="field"><label>Simulator Footer Caption</label><input type="text" name="foot_caption" value="<?= $h($heroSim['foot_caption']) ?>"></div>
-                            <div class="field"><label>Simulator Footer CTA</label><input type="text" name="foot_cta" value="<?= $h($heroSim['foot_cta']) ?>"></div>
-                        </div>
-                        <input type="hidden" name="design_file" value="<?= $h($heroSim['design_file']) ?>">
-                        <input type="hidden" name="design_tag" value="<?= $h($heroSim['design_tag']) ?>">
-                        <div>
-                            <button type="submit" class="btn btn-primary">Save Hero &amp; Simulator</button>
-                        </div>
-                    </div>
-                </section>
-            </form>
+                    </section>
+                </form>
 
-        <?php else: ?>
-            <form method="post" enctype="multipart/form-data" action="<?= $h($pageFile) ?>?tab=studio" style="display: grid; gap: 22px;">
-                <input type="hidden" name="csrf_token" value="<?= $h($csrfToken) ?>">
-                <input type="hidden" name="section" value="save_studio">
+            <?php else: ?>
+                <!-- Website logo Card -->
+                <form method="post" enctype="multipart/form-data" action="<?= $h($pageFile) ?>?tab=studio">
+                    <input type="hidden" name="csrf_token" value="<?= $h($csrfToken) ?>">
+                    <input type="hidden" name="section" value="save_logo">
 
-                <section class="panel">
-                    <div class="panel-head"><h2>Daily Studio Card, Image &amp; Quotes</h2></div>
-                    <div class="panel-body">
-                        <div class="img-studio">
-                            <div class="img-preview-box">
-                                <img id="studioBgPreview" src="../<?= $h($studioBento['bg_image']) ?>" alt="Studio background">
+                    <section class="panel">
+                        <div class="panel-head">
+                            <div>
+                                <h2>Website logo</h2>
+                                <p class="panel-desc">Change the brand logo shown across the website header, footer, and admin panel.</p>
+                            </div>
+                        </div>
+                        <div class="panel-body" style="display: grid; gap: 16px;">
+                            <div class="img-studio">
+                                <div class="img-preview-box is-logo">
+                                    <img id="brandLogoPreview" src="../<?= $h($activeBrand['logo_src']) ?>" alt="Current website logo">
+                                </div>
+                                <div class="img-controls">
+                                    <div class="field">
+                                        <label for="brandLogoFile">Upload New Logo (PNG, JPG, WEBP, or SVG)</label>
+                                        <input type="file" name="brand_logo_file" id="brandLogoFile" accept=".png,.jpg,.jpeg,.webp,.svg,image/*">
+                                    </div>
+                                    <div class="field">
+                                        <label for="brandLogoAlt">Logo Alt Text (Brand Name)</label>
+                                        <input type="text" id="brandLogoAlt" name="logo_alt" value="<?= $h($activeBrand['logo_alt']) ?>" placeholder="WeNext Tech Academy">
+                                    </div>
+                                    <?php if ($availableLogos !== []): ?>
+                                        <div>
+                                            <p class="help">Or pick an existing logo:</p>
+                                            <div class="preset-gallery" id="brandLogoGallery">
+                                                <?php foreach ($availableLogos as $lRel): ?>
+                                                    <button type="button" class="preset-thumb is-logo <?= $activeBrand['logo'] === $lRel ? 'is-picked' : '' ?>" data-img-src="<?= $h($lRel) ?>" title="<?= $h(basename($lRel)) ?>">
+                                                        <img src="../<?= $h($lRel) ?>" alt="<?= $h(basename($lRel)) ?>">
+                                                    </button>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        </div>
+                                    <?php endif; ?>
+                                    <input type="hidden" id="brandLogoPathInput" name="logo_path" value="<?= $h($activeBrand['logo']) ?>">
+                                </div>
+                            </div>
+                            <div class="form-actions">
+                                <button type="submit" class="btn btn-primary">Save Website Logo</button>
+                                <button type="submit" name="section" value="reset_logo" class="btn" onclick="return confirm('Reset to the default logo?');">Reset to Default</button>
+                            </div>
+                        </div>
+                    </section>
+                </form>
+
+                <!-- Studio Card, Quotes & Skills -->
+                <form method="post" enctype="multipart/form-data" action="<?= $h($pageFile) ?>?tab=studio" style="display: grid; gap: 20px;">
+                    <input type="hidden" name="csrf_token" value="<?= $h($csrfToken) ?>">
+                    <input type="hidden" name="section" value="save_studio">
+
+                    <section class="panel">
+                        <div class="panel-head">
+                            <div>
+                                <h2>Studio photo &amp; quotes</h2>
+                                <p class="panel-desc">Update the Daily Studio card background and rotating quotes.</p>
+                            </div>
+                        </div>
+                        <div class="panel-body" style="display: grid; gap: 16px;">
+                            <div class="img-studio">
+                                <div class="img-preview-box">
+                                    <img id="studioBgPreview" src="../<?= $h($studioBento['bg_image']) ?>" alt="Studio background">
+                                </div>
+                                <div class="img-controls">
+                                    <div class="field">
+                                        <label for="studioBgFile">Upload New Studio Photo</label>
+                                        <input type="file" name="studio_bg_file" id="studioBgFile" accept=".jpg,.jpeg,.png,.webp,image/*">
+                                    </div>
+                                    <?php if ($availableImages !== []): ?>
+                                        <div>
+                                            <p class="help">Or pick an existing photo:</p>
+                                            <div class="preset-gallery" id="studioPresetGallery">
+                                                <?php foreach ($availableImages as $imgRel): ?>
+                                                    <button type="button" class="preset-thumb <?= $studioBento['bg_image'] === $imgRel ? 'is-picked' : '' ?>" data-img-src="<?= $h($imgRel) ?>">
+                                                        <img src="../<?= $h($imgRel) ?>" alt="" loading="lazy">
+                                                    </button>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        </div>
+                                    <?php endif; ?>
+                                    <details class="adm-collapse">
+                                        <summary>Manual Photo Path (Optional)</summary>
+                                        <div class="adm-collapse-body">
+                                            <div class="field">
+                                                <label for="studioBgInput">Photo Path</label>
+                                                <input type="text" id="studioBgInput" name="bg_image" value="<?= $h($studioBento['bg_image']) ?>">
+                                            </div>
+                                        </div>
+                                    </details>
+                                </div>
+                            </div>
+
+                            <div class="form-grid">
+                                <div class="field"><label>Section Tagline</label><input type="text" name="studio_eyebrow" value="<?= $h($studioBento['eyebrow']) ?>"></div>
+                                <div class="field"><label>Button Label</label><input type="text" name="studio_cta_label" value="<?= $h($studioBento['cta_label']) ?>"></div>
+                                <div class="field"><label>Studio Headline</label><input type="text" name="studio_headline" value="<?= $h($studioBento['headline']) ?>"></div>
+                                <div class="field"><label>Studio Subtext</label><input type="text" name="studio_subtext" value="<?= $h($studioBento['subtext']) ?>"></div>
+                                <div class="field field-full">
+                                    <label>Rotating Quotes (1 per line)</label>
+                                    <textarea name="quotes"><?= $h(implode(PHP_EOL, (array) ($studioBento['quotes'] ?? []))) ?></textarea>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="panel">
+                        <div class="panel-head">
+                            <div>
+                                <h2>Skills ribbon &amp; commitments</h2>
+                                <p class="panel-desc">Enter one item per line.</p>
+                            </div>
+                        </div>
+                        <div class="panel-body" style="display: grid; gap: 16px;">
+                            <div class="form-grid">
+                                <div class="field">
+                                    <label>Skills Ticker (1 skill per line)</label>
+                                    <textarea style="min-height: 180px;" name="skills_ticker"><?= $h(implode(PHP_EOL, (array) $skillsTicker)) ?></textarea>
+                                </div>
+                                <div class="field">
+                                    <label>Our Commitments (1 per line)</label>
+                                    <textarea style="min-height: 180px;" name="commitments"><?= $h(implode(PHP_EOL, (array) $commitments)) ?></textarea>
+                                </div>
                             </div>
                             <div>
-                                <div class="field">
-                                    <label>Upload New Studio Background Photo</label>
-                                    <input type="file" name="studio_bg_file" id="studioBgFile" accept=".jpg,.jpeg,.png,.webp,image/*">
-                                </div>
-                                <div class="field" style="margin-top: 10px;">
-                                    <label>Or Photo Path</label>
-                                    <input type="text" id="studioBgInput" name="bg_image" value="<?= $h($studioBento['bg_image']) ?>">
-                                </div>
-                                <?php if ($availableImages !== []): ?>
-                                    <div class="preset-gallery" id="studioPresetGallery">
-                                        <?php foreach ($availableImages as $imgRel): ?>
-                                            <button type="button" class="preset-thumb <?= $studioBento['bg_image'] === $imgRel ? 'is-picked' : '' ?>" data-img-src="<?= $h($imgRel) ?>">
-                                                <img src="../<?= $h($imgRel) ?>" alt="" loading="lazy">
-                                            </button>
-                                        <?php endforeach; ?>
-                                    </div>
-                                <?php endif; ?>
+                                <button type="submit" class="btn btn-primary">Save Studio, Skills &amp; Commitments</button>
                             </div>
                         </div>
-
-                        <div class="form-grid">
-                            <div class="field"><label>Studio Eyebrow</label><input type="text" name="studio_eyebrow" value="<?= $h($studioBento['eyebrow']) ?>"></div>
-                            <div class="field"><label>Studio CTA Button</label><input type="text" name="studio_cta_label" value="<?= $h($studioBento['cta_label']) ?>"></div>
-                            <div class="field"><label>Studio Headline</label><input type="text" name="studio_headline" value="<?= $h($studioBento['headline']) ?>"></div>
-                            <div class="field"><label>Studio Subtext</label><input type="text" name="studio_subtext" value="<?= $h($studioBento['subtext']) ?>"></div>
-                            <div class="field field-full">
-                                <label>Rotating Studio Quotes (one per line)</label>
-                                <textarea name="quotes"><?= $h(implode(PHP_EOL, (array) ($studioBento['quotes'] ?? []))) ?></textarea>
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
-                <section class="panel">
-                    <div class="panel-head"><h2>Skills Ticker &amp; Commitments</h2></div>
-                    <div class="panel-body">
-                        <div class="form-grid">
-                            <div class="field">
-                                <label>Skills Ticker Ribbon (one skill per line)</label>
-                                <textarea style="min-height: 200px;" name="skills_ticker"><?= $h(implode(PHP_EOL, (array) $skillsTicker)) ?></textarea>
-                            </div>
-                            <div class="field">
-                                <label>Our Commitments Checklist (one per line)</label>
-                                <textarea style="min-height: 200px;" name="commitments"><?= $h(implode(PHP_EOL, (array) $commitments)) ?></textarea>
-                            </div>
-                        </div>
-                        <div>
-                            <button type="submit" class="btn btn-primary">Save Studio, Skills &amp; Commitments</button>
-                        </div>
-                    </div>
-                </section>
-            </form>
-        <?php endif; ?>
+                    </section>
+                </form>
+            <?php endif; ?>
+        </div>
     </main>
 
     <script>
         (() => {
-            const preview = document.getElementById('studioBgPreview');
-            const input = document.getElementById('studioBgInput');
-            const file = document.getElementById('studioBgFile');
-            const thumbs = Array.from(document.querySelectorAll('#studioPresetGallery .preset-thumb'));
-            thumbs.forEach((b) => {
-                b.addEventListener('click', () => {
-                    const rel = b.dataset.imgSrc || '';
-                    if (input) input.value = rel;
-                    if (preview) preview.src = '../' + rel;
-                    thumbs.forEach((x) => x.classList.toggle('is-picked', x === b));
-                    if (file) file.value = '';
+            function bindImagePicker(previewId, inputId, fileId, galleryId) {
+                const preview = document.getElementById(previewId);
+                const input = document.getElementById(inputId);
+                const file = document.getElementById(fileId);
+                const thumbs = Array.from(document.querySelectorAll('#' + galleryId + ' .preset-thumb'));
+                thumbs.forEach((b) => {
+                    b.addEventListener('click', () => {
+                        const rel = b.dataset.imgSrc || '';
+                        if (input) input.value = rel;
+                        if (preview) preview.src = '../' + rel;
+                        thumbs.forEach((x) => x.classList.toggle('is-picked', x === b));
+                        if (file) file.value = '';
+                    });
                 });
-            });
-            if (file) {
-                file.addEventListener('change', () => {
-                    const f = file.files && file.files[0];
-                    if (f && preview) preview.src = URL.createObjectURL(f);
-                });
+                if (file) {
+                    file.addEventListener('change', () => {
+                        const f = file.files && file.files[0];
+                        if (f && preview) preview.src = URL.createObjectURL(f);
+                    });
+                }
             }
+            bindImagePicker('studioBgPreview', 'studioBgInput', 'studioBgFile', 'studioPresetGallery');
+            bindImagePicker('brandLogoPreview', 'brandLogoPathInput', 'brandLogoFile', 'brandLogoGallery');
         })();
     </script>
     <script src="assets/admin-nav.js?v=<?= @filemtime(__DIR__ . '/assets/admin-nav.js') ?: 1 ?>"></script>

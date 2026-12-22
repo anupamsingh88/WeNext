@@ -2,7 +2,10 @@
 /* ===== ENROLL.PHP: form submit hone par yahi file chalti hai ===== */
 session_start();
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/includes/media-optimizer.php';
 require_once __DIR__ . '/includes/helpers.php';
+require_once __DIR__ . '/includes/payment/PayUConfig.php';
+require_once __DIR__ . '/includes/payment/RateLimiter.php';
 require_once __DIR__ . '/PHPMailer/src/Exception.php';
 require_once __DIR__ . '/PHPMailer/src/PHPMailer.php';
 require_once __DIR__ . '/PHPMailer/src/SMTP.php';
@@ -121,6 +124,7 @@ function sendEnrollmentEmail(string $recipient, string $replyTo, array $details)
           <p><b>Resume:</b> ' . htmlspecialchars(!empty($details['resume_path']) ? 'Attached in Admin Portal' : 'Not provided', ENT_QUOTES, 'UTF-8') . '</p>
           <p><b>Phone:</b> ' . htmlspecialchars($details['phone'], ENT_QUOTES, 'UTF-8') . '</p>
           <p><b>Qualification:</b> ' . htmlspecialchars($details['qualification'], ENT_QUOTES, 'UTF-8') . '</p>
+          <p><b>College / Institute:</b> ' . htmlspecialchars($details['college'] ?? '', ENT_QUOTES, 'UTF-8') . '</p>
           <p><b>Current Status:</b> ' . htmlspecialchars($details['status'], ENT_QUOTES, 'UTF-8') . '</p>
           <p><b>Location:</b> ' . htmlspecialchars($details['location'], ENT_QUOTES, 'UTF-8') . '</p>
           <p><b>Completion Year:</b> ' . htmlspecialchars($details['year'], ENT_QUOTES, 'UTF-8') . '</p>';
@@ -133,6 +137,7 @@ function sendEnrollmentEmail(string $recipient, string $replyTo, array $details)
             . "Resume: " . (!empty($details['resume_path']) ? 'Attached in Admin Portal' : 'Not provided') . "\n"
             . "Phone: " . $details['phone'] . "\n"
             . "Qualification: " . $details['qualification'] . "\n"
+            . "College / Institute: " . ($details['college'] ?? '') . "\n"
             . "Current Status: " . $details['status'] . "\n"
             . "Location: " . $details['location'] . "\n"
             . "Completion Year: " . $details['year'];
@@ -183,6 +188,7 @@ function ensureEnrollmentsTable(mysqli $conn): bool
         phone VARCHAR(20) NOT NULL DEFAULT '',
         email VARCHAR(190) NOT NULL,
         Qualification VARCHAR(100) DEFAULT NULL,
+        college VARCHAR(120) DEFAULT NULL,
         course VARCHAR(100) NOT NULL,
         plan_tier VARCHAR(100) DEFAULT NULL,
         resume_path VARCHAR(255) DEFAULT NULL,
@@ -214,6 +220,7 @@ function ensureEnrollmentsTable(mysqli $conn): bool
     }
 
     $extraColumns = [
+        'college'          => 'VARCHAR(120) DEFAULT NULL AFTER Qualification',
         'plan_tier'        => 'VARCHAR(100) DEFAULT NULL AFTER course',
         'resume_path'      => 'VARCHAR(255) DEFAULT NULL AFTER plan_tier',
         'current_status'   => 'VARCHAR(100) DEFAULT NULL AFTER resume_path',
@@ -242,6 +249,23 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+if (ensurePaymentSchema($conn)) {
+    $rate = RateLimiter::checkAndIncrement(
+        $conn,
+        'enroll-enquiry',
+        RateLimiter::clientIp(),
+        PayUConfig::rateLimitMaxRequests(),
+        PayUConfig::rateLimitWindowSeconds()
+    );
+    if (!$rate['allowed']) {
+        header('Retry-After: ' . $rate['retry_after']);
+        if (isJsonRequest()) {
+            http_response_code(429);
+        }
+        goBack('error', 'Too many requests. Please wait ' . $rate['retry_after'] . ' seconds and try again.');
+    }
+}
+
 // Hidden "website" field bharne wale bot ko chupchap ok bol do
 if (!empty($_POST['website'] ?? '')) {
     goBack('ok', 'Your enrollment application has been submitted successfully.', $enrollmentCode);
@@ -254,6 +278,7 @@ $fullName      = postString('full_name');
 $phone         = postString('phone');
 $email         = strtolower(postString('email'));
 $qualification = postString('qualification') ?: postString('learning_track');   // purane form ka naam bhi chalega
+$college       = postString('college');
 $location      = postString('student_location');
 $status        = postString('current_course') ?: postString('persuing');        // purane form ka naam bhi chalega
 $year          = postString('completion_year');
@@ -291,6 +316,8 @@ if (isset($_FILES['resume']) && ($_FILES['resume']['error'] ?? UPLOAD_ERR_NO_FIL
     } else {
         $resumeUpload = ['tmp_name' => $tmpName, 'ext' => $ext];
     }
+} else {
+    $errors[] = 'Resume / CV is required. Please upload a PDF, DOC, or DOCX file (Max 5 MB).';
 }
 
 if ($fullName === '') {
@@ -309,6 +336,12 @@ if ($qualification === '') {
     $errors[] = 'Qualification is required.';
 } elseif (!in_array($qualification, $allowedQualifications, true)) {
     $errors[] = 'Please select a valid qualification.';
+}
+
+if ($college === '') {
+    $errors[] = 'College / Institute name is required.';
+} elseif (mb_strlen($college) > 120) {
+    $errors[] = 'College / Institute name is too long.';
 }
 
 if ($status === '') {
@@ -424,30 +457,89 @@ if ($lastNumber >= $maxPerYear) {
 
 $enrollmentCode = $prefix . str_pad((string) ($lastNumber + 1), 4, '0', STR_PAD_LEFT);
 
+function slugifyUploadSegment(string $value, string $fallback = 'item', int $maxLen = 40): string
+{
+    $clean = strtolower(trim($value));
+    $clean = (string) preg_replace('/[^a-z0-9]+/', '-', $clean);
+    $clean = trim($clean, '-');
+    if ($clean === '') {
+        return $fallback;
+    }
+    return trim(substr($clean, 0, $maxLen), '-') ?: $fallback;
+}
+
+function resolveCourseUploadFolder(string $course): string
+{
+    if (stripos($course, 'mern') !== false) {
+        return 'mern';
+    }
+    if (stripos($course, 'php') !== false) {
+        return 'php';
+    }
+    if (trim($course) === '') {
+        return 'general';
+    }
+    return slugifyUploadSegment($course, 'general', 50);
+}
+
+function resolvePlanTierFolder(string $planTier): string
+{
+    if (strpos($planTier, '3,000') !== false || strpos($planTier, '3000') !== false) {
+        return '3000';
+    }
+    if (strpos($planTier, '5,000') !== false || strpos($planTier, '5000') !== false) {
+        return '5000';
+    }
+    return 'other';
+}
+
 $resumePath = null;
 $savedResumeAbs = null;
 if ($resumeUpload !== null) {
-    $resumeDir = __DIR__ . '/private/resumes';
-    if (!is_dir($resumeDir)) {
-        mkdir($resumeDir, 0750, true);
+    $courseFolder = resolveCourseUploadFolder($course);
+    $tierFolder   = resolvePlanTierFolder($planTier);
+    $relDir       = 'assets/upload/student/' . $courseFolder . '/' . $tierFolder;
+    $resumeDir    = __DIR__ . '/' . $relDir;
+    if (!is_dir($resumeDir) && !mkdir($resumeDir, 0750, true)) {
+        error_log('WeNext resume upload dir creation failed: ' . $resumeDir);
+        goBack('error', 'Could not prepare resume upload folder. Please try again.');
     }
-    $safeFile = $enrollmentCode . '-' . bin2hex(random_bytes(4)) . '.' . $resumeUpload['ext'];
-    $destAbs = $resumeDir . '/' . $safeFile;
-    if (!move_uploaded_file($resumeUpload['tmp_name'], $destAbs)) {
+
+    $candidateSlug = slugifyUploadSegment($fullName, 'student', 40);
+    $collegeSlug   = slugifyUploadSegment($college, 'college', 40);
+    $safeFile      = $candidateSlug . '_' . $collegeSlug . '_' . $enrollmentCode . '.' . $resumeUpload['ext'];
+    $destAbs       = $resumeDir . '/' . $safeFile;
+
+    if (!saveCompressedCandidateFile($resumeUpload['tmp_name'], $destAbs)) {
         error_log('WeNext resume upload save failed for ' . $enrollmentCode);
         goBack('error', 'Could not save uploaded resume. Please try again.');
     }
     $savedResumeAbs = $destAbs;
-    $resumePath = 'private/resumes/' . $safeFile;
+    $resumePath     = $relDir . '/' . $safeFile;
 }
 
 
 /* ===== STEP 6: database mein save karo ===== */
 
+$planCode = PayUConfig::resolvePlanCode(postString('plan_code'), $planTier);
+$resolved = resolveCourseAndFee($conn, $course, $planCode, $planTier);
+if ($resolved['course_id'] <= 0) {
+    if ($savedResumeAbs && is_file($savedResumeAbs)) {
+        @unlink($savedResumeAbs);
+    }
+    goBack('error', 'Selected course was not found. Please refresh and try again.');
+}
+
+$courseId = $resolved['course_id'];
+$feeId = $resolved['fee_id'];
+$webStack = $resolved['web_stack'];
+$seatLockAmount = 0.00;
+$totalFeeInr = $resolved['fee_inr'] > 0 ? $resolved['fee_inr'] : PayUConfig::totalFeeForPlan($planCode, $planTier);
+
 $stmt = $conn->prepare(
     'INSERT INTO enrollments
-        (enrollment_code, full_name, phone, email, Qualification, course, plan_tier, resume_path, current_status, Current_location, Completion_year, consent)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        (enrollment_code, booking_type, seat_lock_amount, total_fee_inr, full_name, phone, email, Qualification, college, course, fee_id, web_stack, resume_path, current_status, Current_location, Completion_year, consent, status)
+     VALUES (?, \'enquiry\', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'enquiry\')'
 );
 if (!$stmt) {
     if ($savedResumeAbs && is_file($savedResumeAbs)) {
@@ -458,9 +550,9 @@ if (!$stmt) {
 }
 
 $stmt->bind_param(
-    'sssssssssssi',
-    $enrollmentCode, $fullName, $phone, $email, $qualification,
-    $course, $planTier, $resumePath, $status, $location, $year, $consent
+    'sddsssssiisssssi',
+    $enrollmentCode, $seatLockAmount, $totalFeeInr, $fullName, $phone, $email, $qualification, $college,
+    $courseId, $feeId, $webStack, $resumePath, $status, $location, $year, $consent
 );
 
 if ($stmt->execute()) {
@@ -474,6 +566,7 @@ if ($stmt->execute()) {
         'phone' => $phone,
         'email' => $email,
         'qualification' => $qualification,
+        'college' => $college,
         'course' => $course,
         'plan_tier' => $planTier,
         'resume_path' => $resumePath,

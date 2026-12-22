@@ -2,6 +2,7 @@
 $brandConfig = require __DIR__ . '/../config.php';
 session_start();
 require_once __DIR__ . '/../db.php';
+$activeBrand = loadBrandLogo($conn ?? null, $brandConfig);
 
 function ensureAdminAccount(mysqli $conn): void
 {
@@ -30,31 +31,17 @@ function ensureAdminAccount(mysqli $conn): void
         }
     }
 
-    $defaultUser = 'admin';
-    $defaultPassword = 'admin123';
-    $defaultHash = password_hash($defaultPassword, PASSWORD_DEFAULT);
+    $cntRes = $conn->query('SELECT COUNT(*) AS total FROM admins');
+    $cntRow = $cntRes ? $cntRes->fetch_assoc() : null;
+    if ((int) ($cntRow['total'] ?? 0) === 0) {
+        $defaultUser = envValue('ADMIN_DEFAULT_USER', 'admin');
+        $defaultPassword = envValue('ADMIN_DEFAULT_PASSWORD', 'admin123');
 
-    $stmt = $conn->prepare('SELECT id, password_hash, password FROM admins WHERE username = ? LIMIT 1');
-    if ($stmt) {
-        $stmt->bind_param('s', $defaultUser);
-        $stmt->execute();
-        $existing = $stmt->get_result()->fetch_assoc();
-        $stmt->close();
-
-        if (!$existing) {
-            $insert = $conn->prepare('INSERT INTO admins (username, password_hash, password) VALUES (?, ?, ?)');
-            if ($insert) {
-                $insert->bind_param('sss', $defaultUser, $defaultHash, $defaultPassword);
-                $insert->execute();
-                $insert->close();
-            }
-        } elseif (empty($existing['password_hash']) && !empty($existing['password'])) {
-            $update = $conn->prepare('UPDATE admins SET password_hash = ?, password = ? WHERE username = ? LIMIT 1');
-            if ($update) {
-                $update->bind_param('sss', $defaultHash, $defaultPassword, $defaultUser);
-                $update->execute();
-                $update->close();
-            }
+        $insert = $conn->prepare('INSERT INTO admins (username, password_hash, password) VALUES (?, "", ?)');
+        if ($insert) {
+            $insert->bind_param('ss', $defaultUser, $defaultPassword);
+            $insert->execute();
+            $insert->close();
         }
     }
 }
@@ -77,7 +64,7 @@ function admin_can_login(mysqli $conn, string $username, string $password): bool
         return false;
     }
 
-    $stmt = $conn->prepare('SELECT password_hash, password FROM admins WHERE username = ? LIMIT 1');
+    $stmt = $conn->prepare('SELECT id, password_hash, password FROM admins WHERE username = ? LIMIT 1');
     if ($stmt === false) {
         return false;
     }
@@ -92,11 +79,14 @@ function admin_can_login(mysqli $conn, string $username, string $password): bool
         return false;
     }
 
-    if (!empty($row['password_hash']) && password_verify($password, $row['password_hash'])) {
-        return true;
+    $plain = (string) ($row['password'] ?? '');
+    $hash  = (string) ($row['password_hash'] ?? '');
+
+    if ($plain !== '') {
+        return hash_equals($plain, $password);
     }
 
-    if (isset($row['password']) && $row['password'] !== '' && hash_equals((string) $row['password'], $password)) {
+    if ($hash !== '' && password_verify($password, $hash)) {
         return true;
     }
 
@@ -123,7 +113,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>WeNext Admin Console — Sign In</title>
-    <link rel="icon" type="image/png" href="assets/image/favicon.png?v=<?= @filemtime(__DIR__ . '/../assets/image/favicon.png') ?: 1 ?>">
+    <link rel="icon" type="image/webp" href="assets/image/favicon.webp?v=<?= @filemtime(__DIR__ . '/../assets/image/favicon.webp') ?: 1 ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@500;600;700;800&display=swap" rel="stylesheet">
@@ -667,7 +657,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <?php /*
                     <img class="brand-logo" src="assets/image/wenextlogo.png?v=<?= @filemtime(__DIR__ . '/../assets/image/wenextlogo.png') ?: 1 ?>" alt="WeNext Tech Academy" width="2172" height="724">
                     */ ?>
-                    <img class="brand-logo" src="<?= htmlspecialchars($brandConfig['logo_src'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($brandConfig['logo_alt'], ENT_QUOTES, 'UTF-8') ?>" width="<?= (int) $brandConfig['logo_width'] ?>" height="<?= (int) $brandConfig['logo_height'] ?>">
+                    <img class="brand-logo" src="<?= htmlspecialchars($activeBrand['logo_src'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($activeBrand['logo_alt'], ENT_QUOTES, 'UTF-8') ?>" width="<?= (int) $activeBrand['logo_width'] ?>" height="<?= (int) $activeBrand['logo_height'] ?>">
                 </div>
                 <span class="status-chip"><span class="status-dot" aria-hidden="true"></span>Admin Console</span>
             </div>

@@ -299,6 +299,22 @@ All connections run through `db.php` (`mysqli`, `utf8mb4`). Schema auto-migratio
 * **Unused Course Tab Glider Code (`assets/js/main.js` lines 660–700):** References `.course-tab` / `.tab-glider` elements that are not currently rendered in `index.php` (guarded safely, but dead code).
 * **Unreferenced `sendEnrollmentEmail` `$replyTo` parameter (`enroll.php` line 77):** Validates `$replyTo`, then passes `$details['email']` to `$mail->addReplyTo()`.
 
+### Future Updates (Deferred)
+* **Returning Candidate Auto-Fill Popup on `book-seat.php` (Email/Phone Lookup + Free Email OTP):**
+  * **Goal:** When a student who already submitted an enquiry (or had a failed/cancelled/expired payment attempt) enters their email or phone on `book-seat.php`, prompt them to auto-fill their previously saved details instead of retyping the whole form.
+  * **Security Requirement (Do NOT Leak PII):** Never return raw stored profile fields (`full_name`, `email`, `phone`, `college`, `location`, `resume_path`, etc.) directly from an unauthenticated email/phone lookup endpoint.
+  * **Planned 2-Tier Architecture:**
+    1. **Non-PII Lookup on Email/Phone Blur** (debounced + rate-limited via `RateLimiter`):
+       * If already paid/confirmed → show modal/banner redirecting to Student Portal (`student`) and keep submission blocked.
+       * If unpaid enquiry or incomplete/failed booking exists → show a polite *"Welcome back! We found an earlier enquiry / incomplete booking"* prompt (with masked email hint like `an***@gmail.com` if looked up by phone).
+    2. **Two Safe Prefill Paths:**
+       * **Same browser/session (zero friction, no OTP):** Auto-fill immediately from `$_SESSION['enrollment_code']` (already set by `enroll.php`) or session-tracked pending booking ID.
+       * **Different device / returning session:** Send a free **6-digit Email OTP** (5–10 min expiry, rate-limited) via the existing bundled `PHPMailer` + `weknowtech.in:465` SSL SMTP setup (no paid SMS/WhatsApp API needed). Once verified, prefill text fields and mark the verification flag in `$_SESSION`.
+    3. **UX Details to Preserve:**
+       * Keep `<input type="file">` resume optional when reusing a valid existing `resume_path` (show *"Saved resume on file — upload only to replace"*).
+       * Do **not** overwrite a newly selected Course / Plan in Step 1 when prefilling personal details.
+       * Optionally place Email / Phone fields early in Step 2 so the prompt fires before the user retypes other fields.
+
 ---
 
 ## 9. Rules & Important Guidelines

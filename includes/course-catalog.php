@@ -32,9 +32,11 @@ function loadHomeCourseCategories(mysqli $conn, array $categories): array
     }
 
     $result = $conn->query(
-        "SELECT id, title, category, short_description, description, duration, image, featured
-         FROM courses
-         ORDER BY FIELD(category, 'technical', 'non-technical', 'graphics'), featured DESC, id ASC"
+        "SELECT c.id, c.title, ct.slug AS category, c.short_description, c.description, c.duration, c.image, c.featured
+         FROM courses c
+         INNER JOIN course_types ct ON ct.id = c.category
+         WHERE c.deleted_at IS NULL AND c.is_active = 1
+         ORDER BY ct.sort_order ASC, c.featured DESC, c.id ASC"
     );
     if (!$result) {
         return $data;
@@ -96,26 +98,26 @@ function getCourseGalleryImages(string $mainImage, string $category, string $cou
     if ($category === 'graphics') {
         $gallery = [
             ['src' => $mainImage ?: 'assets/image/course-design.jpg', 'caption' => 'Brand Identity, Photoshop & CorelDRAW Craft'],
-            ['src' => 'assets/image/courses/studio-video-edit.jpg', 'caption' => 'Pro Studio · Adobe Pro, Filmora Pro & AI Media'],
-            ['src' => 'assets/image/courses/studio-communication.jpg', 'caption' => 'Client Presentation & Portfolio Critiques'],
+            ['src' => 'assets/upload/admin/courses/studio-video-edit.jpg', 'caption' => 'Pro Studio · Adobe Pro, Filmora Pro & AI Media'],
+            ['src' => 'assets/upload/admin/courses/studio-communication.jpg', 'caption' => 'Client Presentation & Portfolio Critiques'],
         ];
     } elseif ($category === 'non-technical') {
         $gallery = [
             ['src' => $mainImage ?: 'assets/image/course-office.jpg', 'caption' => 'Corporate Office Suites & Data Operator Mastery'],
             ['src' => 'assets/image/track-office-analytics.jpg', 'caption' => 'Pro Track · Automated MIS Dashboards & XLOOKUP'],
-            ['src' => 'assets/image/courses/studio-communication.jpg', 'caption' => 'Workplace Communication & Interview Readiness'],
+            ['src' => 'assets/upload/admin/courses/studio-communication.jpg', 'caption' => 'Workplace Communication & Interview Readiness'],
         ];
     } elseif (strpos($titleLower, 'app') !== false) {
         $gallery = [
-            ['src' => $mainImage ?: 'assets/image/courses/course-app.jpg', 'caption' => 'Mobile App UI & Cross-Platform Screens'],
-            ['src' => 'assets/image/courses/studio-ui-design.jpg', 'caption' => 'Live API Integration & Device Testing'],
-            ['src' => 'assets/image/courses/course-prompt.jpg', 'caption' => 'Pro Track · App Architecture & Prompt Engineering'],
+            ['src' => $mainImage ?: 'assets/upload/admin/courses/course-app.jpg', 'caption' => 'Mobile App UI & Cross-Platform Screens'],
+            ['src' => 'assets/upload/admin/courses/studio-ui-design.jpg', 'caption' => 'Live API Integration & Device Testing'],
+            ['src' => 'assets/upload/admin/courses/course-prompt.jpg', 'caption' => 'Pro Track · App Architecture & Prompt Engineering'],
         ];
     } else {
         $gallery = [
-            ['src' => 'assets/image/courses/studio-team-collab.jpg', 'caption' => 'Production Web Builds & Team Code Reviews'],
-            ['src' => 'assets/image/courses/studio-code-ide.jpg', 'caption' => 'Clean Architecture · HTML5, JS, PHP & MySQL'],
-            ['src' => 'assets/image/courses/course-prompt.jpg', 'caption' => 'Pro Track · System Design & Prompt Engineering'],
+            ['src' => 'assets/upload/admin/courses/studio-team-collab.jpg', 'caption' => 'Production Web Builds & Team Code Reviews'],
+            ['src' => 'assets/upload/admin/courses/studio-code-ide.jpg', 'caption' => 'Clean Architecture · HTML5, JS, PHP & MySQL'],
+            ['src' => 'assets/upload/admin/courses/course-prompt.jpg', 'caption' => 'Pro Track · System Design & Prompt Engineering'],
         ];
     }
 
@@ -132,9 +134,16 @@ function loadHomeCourses(mysqli $conn, array $categories): array
     }
 
     $result = $conn->query(
-        "SELECT id, title, slug, category, duration, short_description, description, syllabus, featured, image, fee_basic, fee_pro, plan_basic, plan_pro
-         FROM courses
-         ORDER BY FIELD(category, 'technical', 'graphics', 'non-technical'), featured DESC, id ASC"
+        "SELECT c.id, c.title, c.slug, ct.slug AS category, c.category AS category_id,
+                c.duration, c.short_description, c.description, c.syllabus, c.featured, c.image,
+                cfb.id AS fee_basic_id, cfb.fee_inr AS fee_basic, cfb.plan_details AS plan_basic,
+                cfp.id AS fee_pro_id,   cfp.fee_inr AS fee_pro,   cfp.plan_details AS plan_pro
+         FROM courses c
+         INNER JOIN course_types ct ON ct.id = c.category
+         LEFT JOIN course_fees cfb ON cfb.course_id = c.id AND cfb.plan_type = 'basic' AND cfb.is_active = 1
+         LEFT JOIN course_fees cfp ON cfp.course_id = c.id AND cfp.plan_type = 'pro'   AND cfp.is_active = 1
+         WHERE c.deleted_at IS NULL AND c.is_active = 1
+         ORDER BY ct.sort_order ASC, c.featured DESC, c.id ASC"
     );
 
     if (!$result || $result->num_rows === 0) {
@@ -786,9 +795,16 @@ function loadDetailedCourseCategories(mysqli $conn): array
     $categories = getFallbackCourseCategories();
 
     $result = $conn->query(
-        "SELECT *
-         FROM courses
-         ORDER BY featured DESC, FIELD(category, 'technical', 'graphics', 'non-technical'), id ASC"
+        "SELECT c.id, c.title, c.slug, ct.slug AS category, c.category AS category_id,
+                c.duration, c.short_description, c.description, c.syllabus, c.featured, c.image,
+                cfb.id AS fee_basic_id, cfb.fee_inr AS fee_basic, cfb.plan_details AS plan_basic,
+                cfp.id AS fee_pro_id,   cfp.fee_inr AS fee_pro,   cfp.plan_details AS plan_pro
+         FROM courses c
+         INNER JOIN course_types ct ON ct.id = c.category
+         LEFT JOIN course_fees cfb ON cfb.course_id = c.id AND cfb.plan_type = 'basic' AND cfb.is_active = 1
+         LEFT JOIN course_fees cfp ON cfp.course_id = c.id AND cfp.plan_type = 'pro'   AND cfp.is_active = 1
+         WHERE c.deleted_at IS NULL AND c.is_active = 1
+         ORDER BY c.featured DESC, ct.sort_order ASC, c.id ASC"
     );
 
     if (!$result || $result->num_rows === 0) {

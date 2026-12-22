@@ -3,32 +3,11 @@
  * Central editable site configuration (single source of truth).
  * Used by index.php and enroll.php.
  */
-/*
-$academyLogoPath = 'assets/image/wenext-tech-academy-blue.png';
-*/
-/*
-$academyLogoPath = 'assets/image/wenext-tech-academy-transparent.png';
-*/
-/*
-$academyLogoPath = 'assets/image/wenext-tech-academy.svg';
-*/
 $academyLogoPath = 'assets/image/logo.svg';
 
 return [
-    /*
-    'logo'        => 'assets/image/wenextlogo.png',
-    'logo_width'  => 2172,
-    'logo_height' => 724,
-    */
-    /*
-    'home_wordmark' => 'assets/image/wenext-academy-wordmark.png',
-    */
     'logo' => $academyLogoPath,
     'logo_src' => $academyLogoPath . '?v=' . (@filemtime(__DIR__ . '/' . $academyLogoPath) ?: 1),
-    /*
-    'logo_width'  => 2162,
-    'logo_height' => 727,
-    */
     'logo_width' => 1516,
     'logo_height' => 425,
     'logo_alt' => 'WeNext Tech Academy',
@@ -61,8 +40,8 @@ return [
 
     // [name, initials, type, logoPath, optional website URL]
     'partners' => [
-        ['WeKnow Technologies', 'WK', 'Technology partner', 'assets/image/weknow-technologies-logo.png', 'https://www.weknowtech.in/'],
-        ['WebPro Technologies', 'WP', 'Technology partner', 'assets/image/webpro-technologies-logo.png', 'http://webprotechnologies.com/'],
+        ['WeKnow Technologies', 'WK', 'Technology partner', 'assets/image/weknow-technologies-logo.webp', 'https://www.weknowtech.in/'],
+        ['WebPro Technologies', 'WP', 'Technology partner', 'assets/image/webpro-technologies-logo.webp', 'http://webprotechnologies.com/'],
     ],
 
     'benefits' => [

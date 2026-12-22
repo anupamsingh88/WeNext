@@ -1,6 +1,28 @@
 Options -MultiViews
 RewriteEngine On
 
+# Protect sensitive configuration files from direct browser access
+<FilesMatch "^\.env">
+    Require all denied
+</FilesMatch>
+
+# Gzip compression for text assets
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript application/json image/svg+xml
+</IfModule>
+
+# Long-lived browser caching for versioned static assets
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/webp "access plus 1 year"
+    ExpiresByType image/jpeg "access plus 1 year"
+    ExpiresByType image/png "access plus 1 year"
+    ExpiresByType image/svg+xml "access plus 1 year"
+    ExpiresByType text/css "access plus 1 month"
+    ExpiresByType application/javascript "access plus 1 month"
+    ExpiresByType font/woff2 "access plus 1 year"
+</IfModule>
+
 # Keep redirects under the project when installed in a subfolder.
 RewriteCond %{REQUEST_URI}::$0 ^/((?:[^/]+/)*)(.*)::\2$ [NC]
 RewriteRule ^.*$ - [E=WENEXT_PREFIX:%1]
@@ -9,23 +31,38 @@ RewriteRule ^.*$ - [E=WENEXT_PREFIX:%1]
 RewriteRule ^(?:index\.php)?$ /%{ENV:WENEXT_PREFIX}home [R=308,L,NC]
 RewriteRule ^admin(?:/index\.php|/)?$ /%{ENV:WENEXT_PREFIX}admin/dashboard [R=308,L,NC]
 RewriteRule ^admin/login(?:\.php)?/?$ /%{ENV:WENEXT_PREFIX}login [R=308,L,NC]
-RewriteRule ^(course-details|enroll|thank-you)\.php$ /%{ENV:WENEXT_PREFIX}$1 [R=308,L]
+RewriteRule ^(course-details|enroll|book-seat|thank-you)\.php$ /%{ENV:WENEXT_PREFIX}$1 [R=308,L]
 RewriteRule ^admin/Courses\.php$ /%{ENV:WENEXT_PREFIX}admin/courses [R=308,L,NC]
 RewriteRule ^admin/Enrollments\.php$ /%{ENV:WENEXT_PREFIX}admin/enrollments [R=308,L,NC]
+RewriteRule ^admin/Payments\.php$ /%{ENV:WENEXT_PREFIX}admin/payments [R=308,L,NC]
+RewriteRule ^admin/Notifications\.php$ /%{ENV:WENEXT_PREFIX}admin/notifications [R=308,L,NC]
 RewriteRule ^admin/Team\.php$ /%{ENV:WENEXT_PREFIX}admin/team [R=308,L,NC]
 RewriteRule ^admin/SiteContent\.php$ /%{ENV:WENEXT_PREFIX}admin/site-content [R=308,L,NC]
+RewriteRule ^admin/Trash\.php$ /%{ENV:WENEXT_PREFIX}admin/trash [R=308,L,NC]
 RewriteRule ^admin/(download-resume|logout)\.php$ /%{ENV:WENEXT_PREFIX}admin/$1 [R=308,L]
 
 # Use a consistent base for relative links, assets and form actions.
-RewriteRule ^(home|login|course-details|enroll|thank-you|admin/(?:dashboard|courses|enrollments|team|site-content|download-resume|logout))/$ /%{ENV:WENEXT_PREFIX}$1 [R=308,L]
+RewriteRule ^(home|login|student|course-details|enroll|book-seat|thank-you|admin/(?:dashboard|courses|enrollments|notifications|team|site-content|trash|download-resume|logout))/$ /%{ENV:WENEXT_PREFIX}$1 [R=308,L]
 
 # Serve the original PHP handlers internally. Query strings pass through.
 RewriteRule ^home$ index.php [END]
 RewriteRule ^login$ admin/login.php [END]
-RewriteRule ^(course-details|enroll|thank-you)$ $1.php [END]
+RewriteRule ^(course-details|enroll|book-seat|thank-you)$ $1.php [END]
+RewriteRule ^payment/create-order$ payment-create-order.php [END]
+RewriteRule ^payment/callback$ payment-callback.php [END]
+RewriteRule ^payment/webhook$ payment-webhook.php [END]
+RewriteRule ^payment/status$ payment-status.php [END]
+RewriteRule ^payment/receipt$ payment-receipt.php [END]
+RewriteRule ^student/?$ student-login.php [END]
+RewriteRule ^student/dashboard/?$ student-dashboard.php [END]
+RewriteRule ^student/logout/?$ student-logout.php [END]
 RewriteRule ^admin/dashboard$ admin/index.php [END]
 RewriteRule ^admin/courses$ admin/Courses.php [END]
 RewriteRule ^admin/enrollments$ admin/Enrollments.php [END]
+RewriteRule ^admin/student-pro$ admin/student-pro.php [END]
+RewriteRule ^admin/payments$ admin/Payments.php [END]
+RewriteRule ^admin/notifications$ admin/Notifications.php [END]
 RewriteRule ^admin/team$ admin/Team.php [END]
 RewriteRule ^admin/site-content$ admin/SiteContent.php [END]
+RewriteRule ^admin/trash$ admin/Trash.php [END]
 RewriteRule ^admin/(download-resume|logout)$ admin/$1.php [END]
